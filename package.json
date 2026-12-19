@@ -1,10 +1,19 @@
 {
-  "name": "cecilia",
-  "productName": "Cecilia",
+  "name": "primeranieve",
+  "productName": "Primeranieve",
+  "appId": "io.github.chunchunowo.primeranieve",
   "private": true,
-  "version": "0.22.0",
-  "description": "Your favorite desktop IM, optimized.",
-  "author": "Wei FeiYang",
+  "version": "0.3.0",
+  "description": "Primeranieve 桌面聊天客户端",
+  "author": "ChunchunOwO",
+  "contributors": [
+    "Wei FeiYang"
+  ],
+  "homepage": "https://github.com/ChunchunOwO/Primeranieve",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChunchunOwO/Primeranieve.git"
+  },
   "license": "GPL-3.0-only",
   "type": "module",
   "main": "out/main/index.js",
@@ -19,11 +28,11 @@
   },
   "scripts": {
     "dev": "node --import ./scripts/dev-runtime.mjs ./node_modules/electron-vite/bin/electron-vite.js dev",
-    "dev:mock": "cross-env CECILIA_MOCK=1 pnpm run dev",
-    "dev:remote": "cross-env CECILIA_REMOTE_DEV=1 pnpm run dev",
-    "dev:remote:mock": "cross-env CECILIA_MOCK=1 CECILIA_REMOTE_DEV=1 pnpm run dev",
+    "dev:mock": "cross-env PRIMERANIEVE_MOCK=1 pnpm run dev",
+    "dev:remote": "cross-env PRIMERANIEVE_REMOTE_DEV=1 pnpm run dev",
+    "dev:remote:mock": "cross-env PRIMERANIEVE_MOCK=1 PRIMERANIEVE_REMOTE_DEV=1 pnpm run dev",
     "server": "node packages/server/dist/index.mjs",
-    "server:mock": "cross-env CECILIA_MOCK=1 node out/main/server.js",
+    "server:mock": "cross-env PRIMERANIEVE_MOCK=1 node out/main/server.js",
     "build": "electron-vite build",
     "build:sdk": "pnpm --filter @acidify/cecilia-plugin-sdk build",
     "build:server": "pnpm --filter @acidify/cecilia-server build",
@@ -34,8 +43,8 @@
     "typecheck": "tsc --noEmit -p packages/plugin-sdk/tsconfig.json && tsc --noEmit -p packages/velopack-ts/tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/rpc/tsconfig.json && tsc --noEmit -p packages/server/tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "changelog": "git-cliff --output CHANGELOG.md",
-    "changelog:preview": "git-cliff --unreleased",
+    "changelog": "git-cliff --output CHANGELOG.md 9ad191e1871b2b1b5b6b76efbe8069078deafc9c..HEAD",
+    "changelog:preview": "git-cliff --unreleased 9ad191e1871b2b1b5b6b76efbe8069078deafc9c..HEAD",
     "release": "bumpp --no-push"
   },
   "dependencies": {

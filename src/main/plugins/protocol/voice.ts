@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 const safeFile = /^[0-9a-f]{64}\.wav$/;
 const notFound = () => new Response('Not Found', { status: 404 });
 

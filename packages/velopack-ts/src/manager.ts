@@ -2,9 +2,11 @@ import {
   autoLocateApp,
   createLocatorFromConfig,
   findLatestFullPackage,
+  findLocalFullPackages,
   getOrCreateStagedUserId,
   localPackagePath,
   localPackageToAsset,
+  readPackageManifest,
 } from './locator.ts';
 import { applyDeltaPackages } from './patch.ts';
 import { compareSemVer, parseSemVer, requireSemVer } from './semver.ts';
@@ -27,8 +29,8 @@ import { ZipReader } from './zip.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { dirname } from 'node:path';
 
 const defaultChannel = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : 'linux';
 
@@ -65,6 +67,14 @@ async function verifyPackageChecksum(filePath: string, asset: VelopackAsset, sig
     if (actualSha1.toLowerCase() !== asset.SHA1.toLowerCase()) {
       throw new Error(`SHA1 checksum mismatch for "${asset.FileName}": expected ${asset.SHA1}, got ${actualSha1}`);
     }
+  }
+}
+
+/** A matching filename alone is insufficient when a portable directory is shared or reused. */
+async function verifyPackageIdentity(path: string, target: VelopackAsset): Promise<void> {
+  const manifest = await readPackageManifest(path);
+  if (manifest.id !== target.PackageId || manifest.version !== target.Version) {
+    throw new Error('Update package does not match the requested application and version');
   }
 }
 
@@ -147,7 +157,7 @@ export class UpdateManager {
 
   /** Returns the downloaded full package pending restart if one is newer than the currently running version. */
   async getUpdatePendingRestart(): Promise<VelopackAsset | null> {
-    const latest = await findLatestFullPackage(this.locator.paths.PackagesDir);
+    const latest = await findLatestFullPackage(this.locator.paths.PackagesDir, this.getAppId());
     if (!latest) return null;
     const latestVer = parseSemVer(latest.manifest.version);
     const currentVer = requireSemVer(this.locator.manifest.version);
@@ -165,11 +175,12 @@ export class UpdateManager {
     const feed = await this.source.getReleaseFeed(channel, this.locator.manifest, stagedUserId, signal);
     throwIfAborted(signal);
 
-    if (feed.Assets.length === 0) return null;
+    const assets = feed.Assets.filter((asset) => asset.PackageId === this.getAppId());
+    if (assets.length === 0) return null;
 
     let latestAsset: VelopackAsset | null = null;
     let latestVer = parseSemVer('0.0.0');
-    for (const asset of feed.Assets) {
+    for (const asset of assets) {
       if (asset.Type.toLowerCase() !== 'full') continue;
       const ver = parseSemVer(asset.Version);
       if (!ver) continue;
@@ -186,7 +197,7 @@ export class UpdateManager {
     const isNonDefaultChannel = channel !== this.locator.manifest.channel;
 
     if (cmp > 0) {
-      return this.createDeltaUpdateStrategy(feed.Assets, latestAsset, latestVer);
+      return this.createDeltaUpdateStrategy(assets, latestAsset, latestVer);
     }
     if (cmp < 0 && this.allowVersionDowngrade) {
       return {
@@ -221,7 +232,7 @@ export class UpdateManager {
 
     if (this.maximumDeltasBeforeFallback < 0) return fullOnly;
 
-    const latestLocal = await findLatestFullPackage(this.locator.paths.PackagesDir);
+    const latestLocal = await findLatestFullPackage(this.locator.paths.PackagesDir, this.getAppId());
     if (!latestLocal) return fullOnly;
     const localVer = parseSemVer(latestLocal.manifest.version);
     if (!localVer) return fullOnly;
@@ -263,6 +274,10 @@ export class UpdateManager {
     const onProgress = options?.onProgress;
     throwIfAborted(signal);
 
+    const targets = [update.TargetFullRelease, update.BaseRelease, ...update.DeltasToTarget];
+    if (targets.some((asset) => asset && asset.PackageId !== this.getAppId())) {
+      throw new Error('Update belongs to a different application');
+    }
     if (this.downloading) {
       throw new Error('Cannot acquire update lock: another download is already in progress');
     }
@@ -277,18 +292,17 @@ export class UpdateManager {
       await mkdir(packagesDir, { recursive: true });
 
       try {
-        await stat(finalTargetFile);
+        await verifyPackageIdentity(finalTargetFile, update.TargetFullRelease);
         this.logger?.info?.(`Package already exists on disk, skipping download: ${finalTargetFile}`);
         onProgress?.(100, 'downloading');
         return;
-      } catch {
-        // Not downloaded yet.
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
 
-      const existingFiles = await readdir(packagesDir).catch(() => [] as string[]);
-      const toDelete = existingFiles
-        .filter((name) => name.toLowerCase().endsWith('.nupkg') || name.toLowerCase().endsWith('.partial'))
-        .map((name) => join(packagesDir, name));
+      // Only clean up packages owned by this application, never unrelated downloads.
+      const previous = await findLocalFullPackages(packagesDir, this.getAppId());
+      const toDelete = previous.map((pkg) => pkg.path);
 
       const canUseDelta = update.BaseRelease !== null && update.DeltasToTarget.length > 0;
       let preparedViaDelta = false;
@@ -328,6 +342,7 @@ export class UpdateManager {
             signal,
             logger: this.logger,
           });
+          await verifyPackageIdentity(partialFile, update.TargetFullRelease);
           preparedViaDelta = true;
         } catch (error) {
           if (isAbortError(error, signal)) throw error;
@@ -345,6 +360,7 @@ export class UpdateManager {
           signal,
         );
         await verifyPackageChecksum(partialFile, update.TargetFullRelease, signal);
+        await verifyPackageIdentity(partialFile, update.TargetFullRelease);
       }
 
       throwIfAborted(signal);
@@ -391,6 +407,7 @@ export class UpdateManager {
    */
   waitExitThenApplyUpdate(update: UpdateInfo | VelopackAsset, options?: ApplyUpdateOptions): void {
     const asset = 'TargetFullRelease' in update ? update.TargetFullRelease : update;
+    if (asset.PackageId !== this.getAppId()) throw new Error('Update belongs to a different application');
     const pkgPath = localPackagePath(this.locator.paths.PackagesDir, asset);
     spawnApplyUpdate(this.locator, pkgPath, options);
   }

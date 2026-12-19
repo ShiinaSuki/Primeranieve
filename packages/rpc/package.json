@@ -1,7 +1,7 @@
 {
   "name": "@acidify/cecilia-rpc",
-  "version": "0.22.0",
-  "description": "Core tRPC router, MessagePort transport, and HTTP/2+CBOR wire protocols for Cecilia",
+  "version": "0.3.0",
+  "description": "Core tRPC router, MessagePort transport, and HTTP/2+CBOR wire protocols for Primeranieve",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",

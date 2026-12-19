@@ -9,7 +9,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'n
 import { join } from 'node:path';
 
 const imagesUrlPrefix = '/images';
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 /**
  * `<key>-<bytes>.<format>`. The name says all the cache keeps track of, so listing the directory is the whole index:
  * no file is opened or stat-ed to learn what is cached or how much room it takes.

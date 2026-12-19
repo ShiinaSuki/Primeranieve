@@ -38,7 +38,9 @@ export class PortConnection {
     const reconnected = this.port !== undefined;
     this.port?.close();
     this.port = port;
-    port.onmessage = (event: MessageEvent<PortServerMessage>) => this.receive(event.data);
+    port.onmessage = (event: MessageEvent<PortServerMessage>) => {
+      if (this.port === port) this.receive(event.data);
+    };
     for (const [id, call] of this.calls) {
       if (call.sent && call.type !== 'subscription') {
         this.calls.delete(id);

@@ -1,3 +1,4 @@
+import { productName } from '@acidify/cecilia-core/model/product';
 import { serviceToken } from '@fraqjs/kernel';
 import { app, Menu, type MenuItemConstructorOptions, Tray } from 'electron';
 
@@ -48,14 +49,14 @@ function macTitleOf(status: AccountStatus): string {
 function tooltipOf(status: AccountStatus): string {
   switch (status.login) {
     case 'online':
-      if (status.unread > 0) return `Cecilia · ${status.unread} 条未读消息`;
-      return status.nickname ? `Cecilia · ${status.nickname}` : 'Cecilia';
+      if (status.unread > 0) return `${productName} ${status.unread} 条未读消息`;
+      return status.nickname ? `${productName} ${status.nickname}` : productName;
     case 'logging-in':
-      return 'Cecilia · 正在登录…';
+      return `${productName} 正在登录…`;
     case 'offline':
-      return 'Cecilia · 连接已断开';
+      return `${productName} 连接已断开`;
     case 'logged-out':
-      return 'Cecilia · 未登录';
+      return `${productName} 未登录`;
   }
 }
 
@@ -94,6 +95,7 @@ export class TrayService {
   private lastTooltip = '';
   private lastMenuKey = '';
   private offStatus: (() => void) | undefined;
+  private offSessions: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
   private offUpdater: (() => void) | undefined;
   private offCustomCss: (() => void) | undefined;
@@ -117,6 +119,9 @@ export class TrayService {
 
   start() {
     this.offStatus = this.accounts.onStatusChange(() => this.sync());
+    this.offSessions = this.accounts.onSessionUpdate((event) => {
+      if (event?.kind === 'snapshot' || event?.change.kind === 'status' || event?.change.kind === 'remove') this.sync();
+    });
     this.offPrefs = this.prefs.onChange(() => this.sync());
     this.offUpdater = this.updater.onStateChange(() => this.sync());
     this.offCustomCss = this.customCss.onStateChange(() => this.sync());
@@ -129,7 +134,17 @@ export class TrayService {
   }
 
   private sync() {
-    const status = this.accounts.getStatus();
+    const current = this.accounts.getStatus();
+    const sessions = this.accounts.getSessionSnapshot();
+    const activeId = this.accounts.getAccountsState().activeId;
+    const backgroundUnread =
+      sessions.kind === 'snapshot'
+        ? sessions.sessions.reduce(
+            (total, s) => total + (s.id !== activeId && s.status.login === 'online' ? s.status.unread : 0),
+            0,
+          )
+        : 0;
+    const status = { ...current, unread: current.unread + backgroundUnread };
     if (process.platform === 'darwin') {
       app.setBadgeCount(status.login === 'online' ? status.unread : 0);
     }
@@ -182,7 +197,7 @@ export class TrayService {
       this.lastTooltip = tooltip;
     }
 
-    const header = statusHeaderOf(status);
+    const header = backgroundUnread ? `全部账号未读 ${status.unread}` : statusHeaderOf(status);
     const updateState = this.updater.getState();
     const readyVersion = updateState.kind === 'ready' ? updateState.version : '';
     const customCssActive = this.customCss.isActive();
@@ -194,14 +209,14 @@ export class TrayService {
       this.menu = Menu.buildFromTemplate([
         { label: header, enabled: false },
         { type: 'separator' },
-        { label: '打开 Cecilia', click: () => this.window.show() },
+        { label: `打开 ${productName}`, click: () => this.window.show() },
         ...(customCssActive ? [{ label: '停用自定义 CSS', click: () => void this.customCss.disable(true) }] : []),
         ...(readyVersion
           ? [{ label: `重启并更新到 v${readyVersion}`, click: () => void this.updater.installAndRestart() }]
           : []),
         ...(extTrayItems.length > 0 ? [{ type: 'separator' as const }, ...toElectronTrayItems(extTrayItems)] : []),
         { type: 'separator' },
-        { label: '退出 Cecilia', click: () => app.quit() },
+        { label: `退出 ${productName}`, click: () => app.quit() },
       ]);
       if (!mac) this.tray.setContextMenu(this.menu);
     }
@@ -219,6 +234,8 @@ export class TrayService {
   }
 
   dispose() {
+    this.offSessions?.();
+    this.offSessions = undefined;
     this.offStatus?.();
     this.offStatus = undefined;
     this.offPrefs?.();

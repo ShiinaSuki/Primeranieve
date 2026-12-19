@@ -1,5 +1,5 @@
-appId: io.github.wesley-young.cecilia
-productName: Cecilia
+appId: io.github.chunchunowo.primeranieve
+productName: Primeranieve
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 directories:
   output: dist

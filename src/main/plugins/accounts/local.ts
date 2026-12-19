@@ -1,5 +1,7 @@
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
+import { SessionFeed } from '@acidify/cecilia-core/model/account-sessions';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
+import { productName } from '@acidify/cecilia-core/model/product';
 import type { AccountSettings } from '@acidify/cecilia-core/model/settings';
 import {
   type AccountsState,
@@ -57,11 +59,15 @@ export interface LocalAccountOptions {
   mockQuiet?: boolean | undefined;
 }
 
-/**
- * Local all-in-one `AccountBackend` running the active profile in a colocated Electron `utilityProcess`. Switching
- * accounts stops the current process cleanly, starts the target profile without touching the old profile's files, and
- * hands every open window a fresh `MessagePort`.
- */
+interface LocalSession {
+  child?: UtilityProcess;
+  ready?: Promise<void>;
+  restarts: number;
+  restartTimer?: NodeJS.Timeout;
+  status: AccountStatus;
+}
+
+/** Each profile owns a process and restart policy. Only the foreground process gets a window port. */
 export class LocalAccountBackend implements AccountRunner {
   readonly mode = 'local' as const;
   private readonly options: LocalAccountOptions;
@@ -69,8 +75,11 @@ export class LocalAccountBackend implements AccountRunner {
   private readonly secrets: SecretStore;
   private readonly network: NetworkService;
   private readonly logger: Logger;
-  private child: UtilityProcess | undefined;
-  private readonly stoppedChildren = new WeakSet<UtilityProcess>();
+  readonly sessions = new SessionFeed();
+  private readonly running = new Map<string | null, LocalSession>();
+  private get child() {
+    return this.running.get(this.profiles.activeId)?.child;
+  }
   private readonly windows = new Set<WebContents>();
   private readonly statusListeners = new Set<(status: AccountStatus) => void>();
   private readonly alertListeners = new Set<(event: AccountAlertEvent) => void>();
@@ -87,8 +96,6 @@ export class LocalAccountBackend implements AccountRunner {
   >();
   private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private validAppInfos = new Set<string>();
-  private restarts = 0;
-  private restartTimer: NodeJS.Timeout | undefined;
   private stopping = false;
   private transitioning = false;
 
@@ -101,6 +108,7 @@ export class LocalAccountBackend implements AccountRunner {
   ) {
     this.options = options;
     this.profiles = profiles;
+    this.sessions.setEnabled(profiles.merged);
     this.secrets = secrets;
     this.network = network;
     this.logger = logger;
@@ -150,9 +158,47 @@ export class LocalAccountBackend implements AccountRunner {
   }
 
   start() {
-    void this.startCurrentChild().catch((error: unknown) => {
+    void this.startProfile(this.profiles.activeId).catch((error: unknown) => {
       this.logger.error('Failed to start account process', error);
     });
+    this.startOtherProfiles();
+  }
+
+  private startOtherProfiles() {
+    if (!this.profiles.merged || this.stopping) return;
+    for (const { id } of this.profiles.getState().profiles) {
+      if (id === this.profiles.activeId || this.running.has(id)) continue;
+      void this.startProfile(id).catch((error: unknown) =>
+        this.logger.error('Failed to start a background account', error),
+      );
+    }
+  }
+
+  async setMerged(merged: boolean): Promise<AccountsState> {
+    return this.runTransition(async () => {
+      await this.profiles.setMerged(merged);
+      this.sessions.setEnabled(merged);
+      if (merged) this.startOtherProfiles();
+      else
+        await Promise.all(
+          [...this.running.keys()].filter((id) => id !== this.profiles.activeId).map((id) => this.stopProfile(id)),
+        );
+      this.emitAccounts();
+      return this.getAccountsState();
+    });
+  }
+
+  private async selectActive(initialSettings?: AccountSettings, requestQr = false) {
+    const id = this.profiles.activeId;
+    const existing = this.running.get(id);
+    if (existing?.child) {
+      this.setStatus(existing.status);
+      for (const window of this.windows) this.connectTo(window);
+      await existing.ready;
+    } else {
+      this.setStatus({ login: 'logged-out', unread: 0 });
+      await this.startProfile(id, initialSettings, requestQr);
+    }
   }
 
   /** Creates a new isolated profile for `input.uin`, switches to it, and seeds its initial settings. */
@@ -172,11 +218,12 @@ export class LocalAccountBackend implements AccountRunner {
       if (this.profiles.has(id)) {
         throw new TRPCError({ code: 'CONFLICT', message: '该 QQ 号已添加，请直接切换' });
       }
-      await this.stopCurrentChild();
-
-      const initialSettings = this.profiles.resolveInitialSettings(input);
+      const initialSettings = await this.profiles.resolveInitialSettings(input, (dir) =>
+        this.secrets.forDir(join(dir, 'secrets')),
+      );
+      if (!this.profiles.merged || this.profiles.activeId === null) await this.stopProfile(this.profiles.activeId);
       await this.profiles.add(input.uin);
-      await this.startCurrentChild(initialSettings);
+      await this.selectActive(initialSettings, input.requestQr);
       this.emitAccounts();
       return this.getAccountsState();
     });
@@ -184,9 +231,6 @@ export class LocalAccountBackend implements AccountRunner {
 
   /** Switches the active account process to another saved profile without touching the previous profile's data. */
   async switchAccount(id: string): Promise<AccountsState> {
-    if (this.options.mock) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: '模拟模式不支持切换账号' });
-    }
     if (!this.profiles.has(id)) {
       throw new TRPCError({ code: 'NOT_FOUND', message: '账号不存在' });
     }
@@ -198,9 +242,10 @@ export class LocalAccountBackend implements AccountRunner {
       if (!this.profiles.has(id)) throw new TRPCError({ code: 'NOT_FOUND', message: '账号不存在' });
       if (this.profiles.activeId === id) return this.getAccountsState();
 
-      await this.stopCurrentChild();
+      if (this.profiles.merged) await this.startProfile(id);
+      else await this.stopProfile(this.profiles.activeId);
       await this.profiles.activate(id);
-      await this.startCurrentChild();
+      await this.selectActive();
       this.emitAccounts();
       return this.getAccountsState();
     });
@@ -220,11 +265,11 @@ export class LocalAccountBackend implements AccountRunner {
         throw new TRPCError({ code: 'NOT_FOUND', message: '账号不存在' });
       }
       const wasActive = this.profiles.activeId === id;
-      if (wasActive) await this.stopCurrentChild();
+      await this.stopProfile(id);
 
       await this.profiles.remove(id);
 
-      if (wasActive) await this.startCurrentChild();
+      if (wasActive) await this.selectActive();
       this.emitAccounts();
       return this.getAccountsState();
     });
@@ -245,11 +290,22 @@ export class LocalAccountBackend implements AccountRunner {
     }
   }
 
-  private startCurrentChild(initialSettings?: AccountSettings): Promise<void> {
-    clearTimeout(this.restartTimer);
-    const { profileId, profileDir } = this.profiles.resolveActiveTarget();
-    const child = utilityProcess.fork(this.options.entry, [], { serviceName: 'Cecilia Account', stdio: 'inherit' });
-    this.child = child;
+  private startProfile(profileId: string | null, initialSettings?: AccountSettings, requestQr = false): Promise<void> {
+    if (this.stopping) return Promise.resolve();
+    const slot: LocalSession = this.running.get(profileId) ?? {
+      restarts: 0,
+      status: { login: 'logged-out', unread: 0 },
+    };
+    if (slot.child) return slot.ready ?? Promise.resolve();
+    this.running.set(profileId, slot);
+    clearTimeout(slot.restartTimer);
+    delete slot.restartTimer;
+    const profileDir = profileId ? this.profiles.profileDirOf(profileId) : null;
+    const child = utilityProcess.fork(this.options.entry, [], {
+      serviceName: `${productName} Account`,
+      stdio: 'inherit',
+    });
+    slot.child = child;
 
     let settleReady: ((error?: Error) => void) | undefined;
     const readyPromise = new Promise<void>((resolve, reject) => {
@@ -265,27 +321,34 @@ export class LocalAccountBackend implements AccountRunner {
       };
     });
 
+    slot.ready = readyPromise;
     child.on('message', (message: AccountMessage) =>
       this.handle(
         child,
         profileId,
         profileDir,
         message,
-        () => settleReady?.(),
+        () => {
+          slot.restarts = 0;
+          settleReady?.();
+        },
         (err) => settleReady?.(err),
       ),
     );
     child.once('exit', (code) => {
       settleReady?.(new Error(`Account process exited with code ${code}`));
       this.rejectPendingLocalUploads(child);
-      if (this.child === child) this.child = undefined;
-      if (this.stopping || this.stoppedChildren.has(child)) return;
-      this.setStatus({ login: 'offline', unread: 0 });
-      const delay = restartDelays[Math.min(this.restarts, restartDelays.length - 1)] ?? 30_000;
-      this.restarts += 1;
+      if (this.running.get(profileId) !== slot || this.stopping) return;
+      delete slot.child;
+      delete slot.ready;
+      slot.status = { login: 'offline', unread: slot.status.unread };
+      this.sessions.change(profileId, { kind: 'status', status: slot.status });
+      if (profileId === this.profiles.activeId) this.setStatus(slot.status);
+      const delay = restartDelays[Math.min(slot.restarts++, restartDelays.length - 1)] ?? 30_000;
       this.logger.warn(`Account process exited with code ${code}; restarting in ${delay / 1000}s`);
-      this.restartTimer = setTimeout(() => {
-        void this.startCurrentChild().catch((error: unknown) => {
+      slot.restartTimer = setTimeout(() => {
+        if (this.running.get(profileId) !== slot) return;
+        void this.startProfile(profileId).catch((error: unknown) => {
           this.logger.error('Failed to restart account process', error);
         });
       }, delay);
@@ -295,23 +358,25 @@ export class LocalAccountBackend implements AccountRunner {
       profileId,
       profileDir,
       signBridgeUrl: this.network.signBridgeUrl,
+      requestQr,
       mock: this.options.mock,
       mockQuiet: this.options.mockQuiet,
       ...(initialSettings ? { initialSettings } : {}),
     };
     child.postMessage({ type: 'init', config } satisfies HostMessage);
-    for (const window of this.windows) this.connectTo(window);
+    if (this.profiles.activeId === profileId) for (const window of this.windows) this.connectTo(window);
     return readyPromise;
   }
 
-  private async stopCurrentChild() {
-    clearTimeout(this.restartTimer);
-    this.restarts = 0;
-    const child = this.child;
+  private async stopProfile(id: string | null) {
+    const slot = this.running.get(id);
+    if (!slot) return;
+    this.running.delete(id);
+    clearTimeout(slot.restartTimer);
+    this.sessions.change(id, { kind: 'remove' });
+    if (id === this.profiles.activeId) this.setStatus({ login: 'logged-out', unread: 0 });
+    const child = slot.child;
     if (!child) return;
-    this.child = undefined;
-    this.stoppedChildren.add(child);
-    this.setStatus({ login: 'logged-out', unread: 0 });
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         this.logger.warn('Account process did not stop in time; killing it');
@@ -333,9 +398,9 @@ export class LocalAccountBackend implements AccountRunner {
     onReady: () => void,
     onFailed: (error: Error) => void,
   ) {
+    const slot = this.running.get(profileId);
     switch (message.type) {
       case 'ready':
-        this.restarts = 0;
         this.validAppInfos = new Set(message.appInfoOptions.map((option) => option.id));
         this.logger.info(`Account process is ready (${profileId ?? 'unconfigured'})`);
         onReady();
@@ -347,9 +412,14 @@ export class LocalAccountBackend implements AccountRunner {
       case 'log':
         writeForwardedLog('account', message.log);
         break;
+      case 'conversation':
+        if (slot?.child === child) this.sessions.change(profileId, message.change);
+        break;
       case 'status':
-        if (this.child !== child) return;
-        this.setStatus(message.status);
+        if (slot?.child !== child) return;
+        slot.status = message.status;
+        this.sessions.change(profileId, { kind: 'status', status: slot.status });
+        if (profileId === this.profiles.activeId) this.setStatus(message.status);
         if (
           profileId &&
           message.status.login === 'online' &&
@@ -362,11 +432,11 @@ export class LocalAccountBackend implements AccountRunner {
         }
         break;
       case 'alert':
-        if (this.child !== child) return;
+        if (slot?.child !== child || (this.child !== child && !this.profiles.merged)) return;
         this.emitAlert({ kind: 'show', profileId, alert: message.alert });
         break;
       case 'alert-dismiss':
-        if (this.child !== child) return;
+        if (slot?.child !== child) return;
         this.emitAlert({ kind: 'dismiss', profileId, dismiss: message.dismiss });
         break;
       case 'request-alert':
@@ -416,7 +486,6 @@ export class LocalAccountBackend implements AccountRunner {
         break;
       }
       case 'stopped':
-        this.stoppedChildren.add(child);
         break;
     }
   }
@@ -481,25 +550,21 @@ export class LocalAccountBackend implements AccountRunner {
     if (!this.child || window.isDestroyed()) return;
     const { port1, port2 } = new MessageChannelMain();
     this.child.postMessage({ type: 'connect' } satisfies HostMessage, [port1]);
-    window.postMessage(corePortChannel, null, [port2]);
+    window.postMessage(corePortChannel, this.profiles.activeId, [port2]);
   }
 
   onSystemResume(sleepMs?: number) {
     if (this.stopping || this.transitioning) return;
-    if (this.child) {
-      this.child.postMessage({
-        type: 'system-resume',
-        ...(sleepMs !== undefined ? { sleepMs } : {}),
-      } satisfies HostMessage);
-      return;
-    }
-    if (this.restartTimer) {
-      clearTimeout(this.restartTimer);
-      this.restartTimer = undefined;
-      this.restarts = 0;
-      void this.startCurrentChild().catch((error: unknown) => {
-        this.logger.error('Failed to restart account process on system resume', error);
-      });
+    for (const [id, slot] of this.running) {
+      if (slot.child)
+        slot.child.postMessage({
+          type: 'system-resume',
+          ...(sleepMs !== undefined ? { sleepMs } : {}),
+        } satisfies HostMessage);
+      else if (slot.restartTimer) {
+        slot.restarts = 0;
+        void this.startProfile(id).catch((error: unknown) => this.logger.error('Account resume failed', error));
+      }
     }
   }
 
@@ -509,7 +574,7 @@ export class LocalAccountBackend implements AccountRunner {
     this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
     this.accountsListeners.clear();
-    await this.stopCurrentChild();
+    await Promise.all([...this.running.keys()].map((id) => this.stopProfile(id)));
     await this.profiles.flush();
   }
 }

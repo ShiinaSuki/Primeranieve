@@ -1,3 +1,4 @@
+import { productName } from '@acidify/cecilia-core/model/product';
 import {
   type DownloadStage,
   GitHubReleasesSource,
@@ -20,7 +21,7 @@ export interface UpdaterOptions {
   currentVersion: string;
   /** Whether the app is running from a packaged bundle. */
   packaged: boolean;
-  /** Whether running in mock development mode (`CECILIA_MOCK=1`). */
+  /** Whether running in mock development mode (`PRIMERANIEVE_MOCK=1`). */
   mock: boolean;
 }
 
@@ -54,7 +55,7 @@ function formatUpdateError(stage: UpdateErrorStage, error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   const lower = raw.toLowerCase();
   if (lower.includes('apptranslocation') || lower.includes('read-only') || lower.includes('erofs')) {
-    return '请先将 Cecilia 移到“应用程序”目录';
+    return `请先将 ${productName} 移到“应用程序”目录`;
   }
   if (lower.includes('rate limit') || lower.includes('429') || lower.includes('status code 403')) {
     return 'GitHub 请求频率受限，请稍后再试';
@@ -144,13 +145,17 @@ function createVelopackBackend(
 ): UpdateBackend | null {
   const source = new GitHubReleasesSource(repoUrl, {
     prerelease: initialPrerelease,
-    userAgent: `Cecilia/${currentVersion}`,
+    userAgent: `${productName}/${currentVersion}`,
     fetch: (input, init) => network.fetch(input, init),
   });
 
   let manager: UpdateManager;
   try {
     manager = new UpdateManager(source, { logger });
+    if (manager.getAppId() !== productName) {
+      logger.warn('Ignoring a Velopack installation for a different application');
+      return null;
+    }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.info(`Velopack installation not detected; auto-updates disabled (${detail})`);
@@ -188,7 +193,8 @@ function createVelopackBackend(
     async download(target, onProgress, signal) {
       if (!target.info) throw new Error('Update metadata is missing');
       await manager.downloadUpdate(target.info, { onProgress, signal });
-      const pending = (await manager.getUpdatePendingRestart()) ?? target.info.TargetFullRelease;
+      const pending = await manager.getUpdatePendingRestart();
+      if (!pending) throw new Error('No matching update package was staged for this application');
       return {
         ...target,
         version: pending.Version,
@@ -237,7 +243,7 @@ function createMockBackend(repoUrl: string, currentVersion: string, logger: Logg
       return target;
     },
     async applyAndRestart(target) {
-      logger.info(`Mock mode: simulated restart to apply Cecilia v${target.version}`);
+      logger.info(`Mock mode: simulated restart to apply ${productName} v${target.version}`);
       installed = true;
     },
     dispose() {},

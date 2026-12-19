@@ -1,4 +1,5 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
+import type { SessionEvent, SessionFeed } from '@acidify/cecilia-core/model/account-sessions';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
@@ -18,7 +19,7 @@ export type BackendConnectionState = 'local' | Http2ConnectionState;
 /** Snapshot of the desktop shell's account backend configuration and live transport state. */
 export interface BackendState {
   mode: AccountBackendMode;
-  /** Whether `CECILIA_REMOTE_URL` or `CECILIA_REMOTE_DEV` overrides saved settings for this session. */
+  /** Whether `PRIMERANIEVE_REMOTE_URL` or `PRIMERANIEVE_REMOTE_DEV` overrides saved settings for this session. */
   overriddenByEnv: boolean;
   /** Whether running in mock mode (backend switching is disabled in mock mode). */
   mock: boolean;
@@ -81,7 +82,8 @@ export type AccountAlertEvent =
   | { kind: 'dismiss-request'; profileId: string | null; dismiss: RequestAlertDismiss };
 
 /** Concrete local or remote backend runner managed internally by `AccountManager`. */
-export interface AccountRunner extends AccountsSession {
+export interface AccountRunner extends Omit<AccountsSession, 'getSessionSnapshot' | 'onSessionUpdate'> {
+  readonly sessions: SessionFeed;
   readonly mode: AccountBackendMode;
   start(): void;
   getStatus(): AccountStatus;
@@ -103,7 +105,7 @@ export interface AccountRunner extends AccountsSession {
  * Host-agnostic control plane for account lifecycle, live tray/Dock status, window attachment, file upload transport,
  * and runtime switching between local (`utilityProcess`) and remote (HTTP/2 daemon) backends.
  */
-export abstract class AccountBackend implements AccountRunner, BackendSession {
+export abstract class AccountBackend implements Omit<AccountRunner, 'sessions'>, BackendSession {
   static readonly token = serviceToken<AccountBackend>('cecilia/AccountBackend');
 
   abstract get mode(): AccountBackendMode;
@@ -113,6 +115,9 @@ export abstract class AccountBackend implements AccountRunner, BackendSession {
   abstract onStatusChange(listener: (status: AccountStatus) => void): () => void;
   abstract onAlert(listener: (event: AccountAlertEvent) => void): () => void;
 
+  abstract getSessionSnapshot(): SessionEvent;
+  abstract onSessionUpdate(listener: (event: SessionEvent | null) => void): () => void;
+  abstract setMerged(merged: boolean): Promise<AccountsState>;
   abstract getAccountsState(): AccountsState;
   abstract onAccountsChange(listener: (state: AccountsState | null) => void): () => void;
   abstract addAccount(input: AddAccountInput): Promise<AccountsState>;

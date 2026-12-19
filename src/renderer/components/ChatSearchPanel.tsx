@@ -240,7 +240,7 @@ function ChatSearchPanelContent({ peer, isOpen, onClose, onJumpToMessage }: Prop
     <aside
       aria-label="搜索聊天记录"
       onKeyDown={handleKeyDown}
-      className={`flex h-full min-h-0 w-60 flex-col border-separator border-l bg-background transition-[opacity,translate] duration-220 ease-spring-gentle motion-reduce:transition-none lg:w-72 ${
+      className={`flex h-full min-h-0 w-60 max-[900px]:w-50 flex-col border-separator border-l bg-background transition-[opacity,translate] duration-140 ease-snappy motion-reduce:transition-none lg:w-72 ${
         visible ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
       }`}
     >
@@ -263,7 +263,7 @@ function ChatSearchPanelContent({ peer, isOpen, onClose, onJumpToMessage }: Prop
         onChange={(next) => setQuery(next.slice(0, maxSearchQueryLength))}
         onSubmit={() => {
           const first = items[0];
-          if (first) void handleJump(first);
+          if (first && query.trim() === trimmedQuery && !search.isPlaceholderData) void handleJump(first);
         }}
         className="shrink-0 px-2 pb-1.5"
       >
@@ -294,8 +294,8 @@ export default function ChatSearchPanel(props: Props) {
     <div
       inert={!isOpen}
       aria-hidden={!isOpen}
-      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-260 ease-spring-gentle motion-reduce:transition-none ${
-        isOpen ? 'w-60 lg:w-72' : 'w-0'
+      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-170 ease-snappy motion-reduce:transition-none ${
+        isOpen ? 'w-60 max-[900px]:w-50 lg:w-72' : 'w-0'
       }`}
     >
       {hasOpened && <ChatSearchPanelContent {...props} />}

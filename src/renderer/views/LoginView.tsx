@@ -1,4 +1,5 @@
 import type { DisconnectNotice, LoginState, QrCodeState } from '@acidify/cecilia-core/model/login';
+import { productName } from '@acidify/cecilia-core/model/product';
 import { AlertDialog, Button, Chip, Dropdown, Spinner, Tabs, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { CircleAlert, Ellipsis, KeyRound, Laptop, RotateCw, Server } from 'lucide-react';
@@ -172,7 +173,9 @@ function LoginBody({
   const activeProfile = profiles.find((profile) => profile.id === activeId);
 
   const effectiveMode: BodyMode = !configurable
-    ? 'login'
+    ? mode === 'accounts' && profiles.length > 1
+      ? 'accounts'
+      : 'login'
     : profiles.length === 0
       ? 'add'
       : state.kind === 'unconfigured' && mode === 'login'
@@ -185,8 +188,8 @@ function LoginBody({
   if (effectiveMode === 'add') {
     heading = (
       <>
-        <AppLogo size="lg" className="shadow-sm" />
-        <h1 className="font-semibold text-xl">添加账号</h1>
+        <AppLogo size="lg" />
+        <h1 className="font-semibold text-xl">{profiles.length === 0 ? productName : '添加账号'}</h1>
       </>
     );
     body = settings.data ? (
@@ -215,7 +218,7 @@ function LoginBody({
   } else if (effectiveMode === 'settings') {
     heading = (
       <>
-        <AppLogo size="lg" className="shadow-sm" />
+        <AppLogo size="lg" />
         <h1 className="font-semibold text-xl">账号设置</h1>
       </>
     );
@@ -240,28 +243,35 @@ function LoginBody({
   } else if (effectiveMode === 'accounts') {
     heading = (
       <>
-        <AppLogo size="lg" className="shadow-sm" />
+        <AppLogo size="lg" />
         <h1 className="font-semibold text-xl">切换账号</h1>
       </>
     );
     body = (
       <div className="flex w-full flex-col gap-4">
         <div className="max-h-56 overflow-y-auto rounded-2xl border border-separator bg-surface px-4 py-3">
-          <AccountList profiles={profiles} activeId={activeId} onSwitched={() => setMode('login')} />
+          <AccountList
+            profiles={profiles}
+            activeId={activeId}
+            removable={configurable}
+            onSwitched={() => setMode('login')}
+          />
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onPress={() => setMode('login')}>
             返回
           </Button>
-          <Button
-            variant="primary"
-            onPress={() => {
-              setPrefillUin(undefined);
-              setMode('add');
-            }}
-          >
-            添加账号
-          </Button>
+          {configurable && (
+            <Button
+              variant="primary"
+              onPress={() => {
+                setPrefillUin(undefined);
+                setMode('add');
+              }}
+            >
+              添加账号
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -283,8 +293,8 @@ function LoginBody({
       </>
     ) : (
       <>
-        <AppLogo size="lg" className="shadow-sm" />
-        <h1 className="font-semibold text-xl">Cecilia</h1>
+        <AppLogo size="lg" />
+        <h1 className="font-semibold text-xl">{productName}</h1>
       </>
     );
 
@@ -453,9 +463,23 @@ function LoginBody({
 
   return (
     <>
-      <div key={transitionKey} className="flex w-full flex-col items-center gap-6 motion-safe:animate-view-enter">
-        <div className="flex w-full flex-col items-center gap-3">{heading}</div>
+      <div
+        key={transitionKey}
+        className="flex w-full flex-col items-center gap-6 [@media(max-height:580px)]:gap-3 motion-safe:animate-view-enter"
+      >
+        <div
+          className={`flex w-full flex-col items-center gap-3 ${effectiveMode === 'add' ? '[@media(max-height:580px)]:flex-row [@media(max-height:580px)]:justify-center [@media(max-height:580px)]:[&_img]:size-9' : ''}`}
+        >
+          {heading}
+        </div>
         {body}
+        {effectiveMode === 'login' &&
+          profiles.length > 1 &&
+          (!configurable || (state.kind !== 'idle' && state.kind !== 'failed')) && (
+            <Button variant="ghost" size="sm" onPress={() => setMode('accounts')}>
+              切换账号
+            </Button>
+          )}
         {effectiveMode === 'login' && error && <p className="text-center text-sm text-danger">{errorMessage(error)}</p>}
         {effectiveMode === 'login' &&
           (state.kind === 'idle' || state.kind === 'failed') &&
@@ -621,8 +645,8 @@ export default function LoginView({ state, profileKey }: { state: LoginState | u
           </Tabs>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6">
-        <div className="my-auto flex w-80 flex-col items-center gap-6 py-4">
+      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6 [@media(max-height:580px)]:pb-2">
+        <div className="my-auto flex w-80 flex-col items-center gap-6 py-4 [@media(max-height:580px)]:gap-3 [@media(max-height:580px)]:py-1">
           {remoteDisconnected && backendState && (
             <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning-soft px-3 py-2 motion-safe:animate-bar-enter">
               <span className="min-w-0 truncate text-warning-soft-foreground text-xs">

@@ -1,6 +1,7 @@
 import type { Conversation } from '@acidify/cecilia-core/model/contact';
 import type { LoginState, LoginStateKind } from '@acidify/cecilia-core/model/login';
 import type { Scene } from '@acidify/cecilia-core/model/peer';
+import { productName } from '@acidify/cecilia-core/model/product';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
@@ -153,7 +154,7 @@ export function useWindowTitle({ state, conversations, chat, tab = '' }: TitleSo
   const profile = accounts?.profiles.find((item) => item.id === accounts.activeId);
   const values = useMemo<TitleValues>(
     () => ({
-      app: info?.name ?? 'Cecilia',
+      app: info?.name ?? productName,
       version: info?.version ?? '',
       backend: backend ? backendLabels[backend.mode] : '',
       tab,

@@ -19,12 +19,12 @@ log.transports.file.format = '{text}';
 log.transports.file.level = false;
 
 /**
- * Also write logs to `cecilia.log` in `dir`; past 5 MB it becomes `cecilia.old.log`. Only the instance holding the
+ * Also write logs to `primeranieve.log` in `dir`; past 5 MB it becomes `primeranieve.old.log`. Only the instance holding the
  * single-instance lock may call this, so two processes never rotate the same file.
  */
 export function openLogFile(dir: string) {
   const file = log.transports.file;
-  file.resolvePathFn = () => join(dir, 'cecilia.log');
+  file.resolvePathFn = () => join(dir, 'primeranieve.log');
   file.maxSize = 5 * 1024 * 1024;
   file.writeOptions = { ...file.writeOptions, mode: 0o600 };
   file.level = 'debug';
@@ -44,10 +44,10 @@ export function writeForwardedLog(prefix: string, message: ForwardedLog) {
 
 /** For the process itself, before or outside the plugin tree. */
 export function logInfo(message: string) {
-  log.info(line('info', 'cecilia', message));
+  log.info(line('info', 'primeranieve', message));
 }
 
 /** For the process itself, before or outside the plugin tree. */
 export function logError(message: string, error?: unknown) {
-  log.error(line('error', 'cecilia', error === undefined ? message : `${message}: ${describe(error)}`));
+  log.error(line('error', 'primeranieve', error === undefined ? message : `${message}: ${describe(error)}`));
 }

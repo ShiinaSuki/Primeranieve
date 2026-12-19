@@ -13,7 +13,7 @@ export interface ProtocolOptions extends AssetOptions {
   profilesDir: string;
 }
 
-/** Serves app://cecilia: `/api/trpc` goes to the shell router, everything else is the renderer. */
+/** Serves app://primeranieve: `/api/trpc` goes to the shell router, everything else is the renderer. */
 export class AppProtocol {
   static readonly token = serviceToken<AppProtocol>('cecilia/AppProtocol');
   /** The origin pages are loaded from. */

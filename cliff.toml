@@ -1,11 +1,11 @@
-# git-cliff configuration for Cecilia
+# git-cliff configuration for Primeranieve
 # https://git-cliff.org/docs/configuration
 
 [changelog]
 header = """
-# Changelog
+# Primeranieve 更新日志
 
-All notable changes to Cecilia are documented in this file.
+参阅[Primeranieve 使用说明](docs/Primeranieve.md)和[原版 Cecilia 更新日志](docs/Cecilia-CHANGELOG.md)。
 """
 body = """
 {% if commits | length > 0 %}\
@@ -18,11 +18,11 @@ body = """
 ### {{ group | striptags | trim | upper_first }}
 
 {% for commit in commits %}\
-- {{ commit.message | split(pat="\n") | first | trim | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/Wesley-Young/Cecilia/commit/{{ commit.id }}))
+- {{ commit.message | split(pat="\n") | first | trim | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/ChunchunOwO/Primeranieve/commit/{{ commit.id }}))
 {% endfor %}\
 {% endfor %}\
 {% if version and previous.version %}
-**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/{{ previous.version }}...{{ version }}
+**Full Changelog**: https://github.com/ChunchunOwO/Primeranieve/compare/{{ previous.version }}...{{ version }}
 {% endif %}\
 {% endif %}\
 """
@@ -47,8 +47,8 @@ commit_preprocessors = [
   # Trim leading whitespace before commit_parsers run.
   { pattern = '^\s+', replace = "" },
   # Link GitHub PR / issue references like (#35) or #37.
-  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/Wesley-Young/Cecilia/issues/${1}))" },
-  { pattern = '(\s)#([0-9]+)\b', replace = "${1}[#${2}](https://github.com/Wesley-Young/Cecilia/issues/${2})" },
+  { pattern = '\(#([0-9]+)\)', replace = "([#${1}](https://github.com/ChunchunOwO/Primeranieve/issues/${1}))" },
+  { pattern = '(\s)#([0-9]+)\b', replace = "${1}[#${2}](https://github.com/ChunchunOwO/Primeranieve/issues/${2})" },
 ]
 
 commit_parsers = [

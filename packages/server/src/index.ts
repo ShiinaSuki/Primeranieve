@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
+import { productName, productSlug } from '@acidify/cecilia-core/model/product';
 import { h2ProtocolVersion } from '@acidify/cecilia-rpc/h2-protocol';
 import { Command, InvalidArgumentError } from 'commander';
 
@@ -26,13 +27,13 @@ interface CliOptions {
 
 function defaultDataDir(env: NodeJS.ProcessEnv): string {
   if (process.platform === 'darwin') {
-    return join(homedir(), 'Library', 'Application Support', 'Cecilia Server');
+    return join(homedir(), 'Library', 'Application Support', `${productName} Server`);
   }
   if (process.platform === 'win32') {
-    return join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'Cecilia Server');
+    return join(env.APPDATA || join(homedir(), 'AppData', 'Roaming'), `${productName} Server`);
   }
   const xdg = env.XDG_DATA_HOME?.trim();
-  return join(xdg || join(homedir(), '.local', 'share'), 'cecilia-server');
+  return join(xdg || join(homedir(), '.local', 'share'), `${productSlug}-server`);
 }
 
 function parsePort(raw: string): number {
@@ -61,7 +62,7 @@ async function run(options: CliOptions) {
 
   if (!isLoopbackHost(host) && !authToken && !options.allowNoToken) {
     process.stderr.write(
-      `Refusing to bind non-loopback host "${host}" without --token (or CECILIA_SERVER_TOKEN).\n` +
+      `Refusing to bind non-loopback host "${host}" without --token (or PRIMERANIEVE_SERVER_TOKEN).\n` +
         'Pass --allow-no-token only if exposed exclusively inside a trusted private network.\n',
     );
     process.exit(1);
@@ -104,7 +105,7 @@ async function run(options: CliOptions) {
 
   const bound = await daemon.start();
   if (options.printReady) {
-    process.stdout.write(`CECILIA_SERVER_READY ${JSON.stringify(bound)}\n`);
+    process.stdout.write(`PRIMERANIEVE_SERVER_READY ${JSON.stringify(bound)}\n`);
   }
 }
 
@@ -112,53 +113,53 @@ const env = process.env;
 const program = new Command();
 
 program
-  .name('cecilia-server')
-  .description('Standalone headless HTTP/2 daemon for Cecilia')
+  .name(`${productSlug}-server`)
+  .description(`Standalone headless HTTP/2 daemon for ${productName}`)
   .version(`${manifest.version} (protocol v${h2ProtocolVersion})`, '-V, --version')
-  .option('-H, --host <host>', 'Address to listen on', env.CECILIA_SERVER_HOST?.trim() || '127.0.0.1')
+  .option('-H, --host <host>', 'Address to listen on', env.PRIMERANIEVE_SERVER_HOST?.trim() || '127.0.0.1')
   .option(
     '-p, --port <port>',
     'Port to listen on (0 for ephemeral)',
     parsePort,
-    parsePort(env.CECILIA_SERVER_PORT?.trim() || '4422'),
+    parsePort(env.PRIMERANIEVE_SERVER_PORT?.trim() || '4422'),
   )
   .option(
     '-d, --data-dir <dir>',
     'Directory for profiles, database, and server secrets',
-    env.CECILIA_DATA_DIR?.trim() || defaultDataDir(env),
+    env.PRIMERANIEVE_DATA_DIR?.trim() || defaultDataDir(env),
   )
   .option(
     '--logs-dir <dir>',
     'Directory for server.log (defaults to <data-dir>/logs)',
-    env.CECILIA_LOGS_DIR?.trim() || undefined,
+    env.PRIMERANIEVE_LOGS_DIR?.trim() || undefined,
   )
   .option(
     '-t, --token <token>',
     'Bearer token required by remote clients',
-    env.CECILIA_SERVER_TOKEN?.trim() || undefined,
+    env.PRIMERANIEVE_SERVER_TOKEN?.trim() || undefined,
   )
   .option(
     '--master-key <key>',
     'Master secret for AES-256-GCM FileSecrets encryption',
-    env.CECILIA_MASTER_KEY?.trim() || undefined,
+    env.PRIMERANIEVE_MASTER_KEY?.trim() || undefined,
   )
   .option(
     '--tls-cert <file>',
     'PEM TLS certificate file (enables HTTPS/H2 instead of h2c)',
-    env.CECILIA_TLS_CERT?.trim() || undefined,
+    env.PRIMERANIEVE_TLS_CERT?.trim() || undefined,
   )
-  .option('--tls-key <file>', 'PEM TLS private key file', env.CECILIA_TLS_KEY?.trim() || undefined)
+  .option('--tls-key <file>', 'PEM TLS private key file', env.PRIMERANIEVE_TLS_KEY?.trim() || undefined)
   .option('--allow-no-token', 'Allow binding a non-loopback address without bearer token auth', false)
   .option(
     '--print-ready',
-    'Print a machine-readable CECILIA_SERVER_READY JSON line on stdout',
-    env.CECILIA_SERVER_PRINT_READY === '1',
+    'Print a machine-readable PRIMERANIEVE_SERVER_READY JSON line on stdout',
+    env.PRIMERANIEVE_SERVER_PRINT_READY === '1',
   )
   .action(async (options: CliOptions) => {
     try {
       await run(options);
     } catch (error) {
-      process.stderr.write(`Cecilia daemon failed to start: ${formatAccountError(error)}\n`);
+      process.stderr.write(`${productName} daemon failed to start: ${formatAccountError(error)}\n`);
       process.exit(1);
     }
   });

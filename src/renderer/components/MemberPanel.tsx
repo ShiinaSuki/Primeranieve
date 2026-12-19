@@ -161,7 +161,7 @@ function MemberPanelContent({ group, isOpen }: Props) {
   return (
     <aside
       aria-label="群成员"
-      className={`flex h-full min-h-0 w-52 flex-col border-separator border-l bg-background transition-[opacity,translate] duration-220 ease-spring-gentle motion-reduce:transition-none ${
+      className={`flex h-full min-h-0 w-52 max-[900px]:w-44 flex-col border-separator border-l bg-background transition-[opacity,translate] duration-140 ease-snappy motion-reduce:transition-none ${
         isOpen ? 'translate-x-0 opacity-100' : 'translate-x-3 opacity-0'
       }`}
     >
@@ -200,8 +200,8 @@ export default function MemberPanel({ group, isOpen }: Props) {
     <div
       inert={!isOpen}
       aria-hidden={!isOpen}
-      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-260 ease-spring-gentle motion-reduce:transition-none ${
-        isOpen ? 'w-52' : 'w-0'
+      className={`min-h-0 shrink-0 overflow-hidden transition-[width] duration-170 ease-snappy motion-reduce:transition-none ${
+        isOpen ? 'w-52 max-[900px]:w-44' : 'w-0'
       }`}
     >
       {hasOpened && <MemberPanelContent group={group} isOpen={isOpen} />}

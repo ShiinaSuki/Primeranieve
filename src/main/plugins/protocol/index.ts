@@ -8,6 +8,7 @@ import { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import { DownloadService } from '#main/plugins/downloads/service.ts';
 import { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import { MediaCacheService } from '#main/plugins/media/service.ts';
+import { NetworkService } from '#main/plugins/network/service.ts';
 import { ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import { GlobalShortcutService } from '#main/plugins/shortcuts/service.ts';
 import { StorageService } from '#main/plugins/storage/service.ts';
@@ -48,6 +49,7 @@ export const ProtocolPlugin = definePlugin({
   name: 'protocol',
   inject: {
     window: WindowService,
+    network: NetworkService,
     prefs: ShellPrefsStore,
     extensions: ExtensionHostService,
     updater: UpdaterService,
@@ -78,6 +80,7 @@ export const ProtocolPlugin = definePlugin({
       ctx.appearance,
       ctx.storage,
       ctx.shortcuts,
+      ctx.network.localSigner,
       qzoneMedia.read,
       collectionMedia.read,
     );

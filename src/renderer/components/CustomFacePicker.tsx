@@ -23,6 +23,7 @@ import {
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import CustomFaceManageDialog, { CustomFacePreview, DeleteCustomFaceDialog } from '@/components/CustomFaceManageDialog';
+import PickerGrid from '@/components/PickerGrid';
 import { useAddCustomFace } from '@/components/useAddCustomFace';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
@@ -712,6 +713,11 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
           isIconOnly
           isDisabled={disabled}
           aria-label="表情包"
+          onHoverStart={() => {
+            if (disabled || !online) return;
+            void queryClient.prefetchQuery(core.faces.customList.queryOptions());
+            void queryClient.prefetchQuery(core.faces.marketPackages.queryOptions());
+          }}
           className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
         >
           <Sticker className="size-4" />
@@ -761,7 +767,7 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
               onKeyDown={(event) => {
                 if (scrollRoot) moveGridFocus(event, scrollRoot, columns);
               }}
-              className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+              className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2"
             >
               <div key={String(activeCategory)} className="h-full motion-safe:animate-fade-in">
                 {activeCategory === 'magic' ? (
@@ -800,8 +806,14 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                       该表情包暂无可用表情
                     </div>
                   ) : (
-                    <div className="grid grid-cols-4 gap-1">
-                      {marketFaces.map((face) => (
+                    <PickerGrid
+                      items={marketFaces}
+                      columns={marketColumns}
+                      gridClass="grid grid-cols-4 gap-1"
+                      rowSize={76}
+                      scrollRoot={scrollRoot}
+                    >
+                      {(face) => (
                         <MarketFaceCell
                           key={`${face.emojiPackageId}:${face.emojiId}`}
                           face={face}
@@ -811,8 +823,8 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                           onPick={pickMarket}
                           onOpenMenu={openMarketMenu}
                         />
-                      ))}
-                    </div>
+                      )}
+                    </PickerGrid>
                   )
                 ) : customListQuery.isPending ? (
                   <div className="flex h-full items-center justify-center">
@@ -835,8 +847,14 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                     还没有收藏的表情包
                   </div>
                 ) : (
-                  <div className="grid grid-cols-5 gap-1">
-                    {customFaces.map((face, index) => (
+                  <PickerGrid
+                    items={customFaces}
+                    columns={customColumns}
+                    gridClass="grid grid-cols-5 gap-1"
+                    rowSize={62}
+                    scrollRoot={scrollRoot}
+                  >
+                    {(face, index) => (
                       <CustomFaceCell
                         key={face.resId || face.url}
                         accountId={accountId}
@@ -848,8 +866,8 @@ export default function CustomFacePicker({ disabled, placement = 'top end', onSe
                         onPick={pickCustom}
                         onOpenMenu={openCustomMenu}
                       />
-                    ))}
-                  </div>
+                    )}
+                  </PickerGrid>
                 )}
               </div>
             </div>

@@ -1,3 +1,4 @@
+import type { SessionEvent } from '@acidify/cecilia-core/model/account-sessions';
 import {
   type ExtensionCacheCategory,
   type ExtensionEvent,
@@ -44,6 +45,7 @@ import type { CachedImage, CachedImageFile, ImageCacheProgressUpdate } from '#ma
 import type { ImageDownloadEvent } from '#main/plugins/media/images.ts';
 import type { CachedVideo, SaveVideoResult, VideoCacheEvent } from '#main/plugins/media/video.ts';
 import type { CachedVoice } from '#main/plugins/media/voice.ts';
+import type { LocalSigner } from '#main/plugins/network/local-signer.ts';
 import {
   accentPresets,
   maxFaceCachePackages,
@@ -107,6 +109,7 @@ const t = initTRPC.create({
 });
 
 const addAccountInput = z.object({
+  requestQr: z.boolean().optional(),
   uin: z
     .number({ error: '请填写 QQ 号' })
     .int('QQ 号不正确')
@@ -126,9 +129,9 @@ const addAccountInput = z.object({
   appInfo: z.string().min(1, '请选择协议版本'),
 });
 
-const profileIdInput = z.object({ id: z.string().regex(/^uin-[1-9]\d{4,10}$/, '无效的账号标识') });
+const profileIdInput = z.object({ id: z.string().regex(/^(mock(?:-work)?|uin-[1-9]\d{4,10})$/, '无效的账号标识') });
 
-const accountIdSchema = z.string().regex(/^(mock|uin-[1-9]\d{4,10})$/, '无效的账号标识');
+const accountIdSchema = z.string().regex(/^(mock(?:-work)?|uin-[1-9]\d{4,10})$/, '无效的账号标识');
 
 const peerInput = z.object({
   scene: z.enum(['friend', 'group']),
@@ -277,8 +280,15 @@ async function copyImage(
   return { status: 'decode', dataUrl: `data:${mimeType};base64,${buffer.toString('base64')}` };
 }
 
+export interface OpenChatTarget {
+  profileId: string | null;
+  peer: Peer;
+}
+
 export interface WindowState {
   maximized: boolean;
+  /** The shell needs the renderer to round the visible surface on older Windows versions. */
+  roundClient: boolean;
 }
 
 /** The OS accent color as `#rrggbb`, or `null` where the platform does not report one. */
@@ -291,7 +301,7 @@ export interface WindowSession {
   setActiveChat(peer: Peer | null, viewing?: boolean): void;
   setViewingNotifications(scene: Scene | null): void;
   /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
-  onOpenChat(listener: (peer: Peer | null) => void): () => void;
+  onOpenChat(listener: (target: OpenChatTarget | null) => void): () => void;
   /** Emits a scene when the user clicks an OS request notification to open friend/group notifications, or `null` on dispose. */
   onOpenNotifications(listener: (scene: Scene | null) => void): () => void;
   getState(): WindowState;
@@ -367,6 +377,9 @@ export interface UpdaterSession {
 }
 
 export interface AccountsSession {
+  getSessionSnapshot(): SessionEvent;
+  onSessionUpdate(listener: (event: SessionEvent | null) => void): () => void;
+  setMerged(merged: boolean): Promise<AccountsState>;
   getAccountsState(): AccountsState;
   /** Emits the latest accounts list whenever profiles or the active profile change, or `null` on dispose. */
   onAccountsChange(listener: (state: AccountsState | null) => void): () => void;
@@ -543,10 +556,24 @@ export function createShellRouter(
   appearance: AppearanceSession,
   storage: StorageSession,
   shortcuts: GlobalShortcutSession,
+  signer: Pick<LocalSigner, 'state' | 'select' | 'clear' | 'check'>,
   readQzoneMedia: (url: URL) => Promise<CachedQzoneMedia | null>,
   readCollectionMedia: (url: URL) => Promise<CachedCollectionMedia | null>,
 ) {
+  const localProvider = t.procedure.use(({ next }) => {
+    if (accounts.getBackendState().mode !== 'local')
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '请在本机模式下配置本机组件' });
+    return next();
+  });
   return t.router({
+    signer: {
+      state: t.procedure.query(() => (accounts.getBackendState().mode === 'local' ? signer.state() : null)),
+      select: localProvider
+        .input(z.object({ port: z.number().int().min(1024).max(65535) }))
+        .mutation(({ input }) => signer.select(input.port)),
+      clear: localProvider.mutation(() => signer.clear()),
+      check: localProvider.mutation(() => signer.check()),
+    },
     system: {
       info: t.procedure.query(() => info),
       openExternal: t.procedure
@@ -564,6 +591,17 @@ export function createShellRouter(
     },
     accounts: {
       state: t.procedure.query(() => accounts.getAccountsState()),
+      sessions: t.procedure.query(() => accounts.getSessionSnapshot()),
+      sessionUpdates: t.procedure.subscription(({ signal }) =>
+        listenState(
+          () => accounts.getSessionSnapshot(),
+          (listener) => accounts.onSessionUpdate(listener),
+          signal,
+        ),
+      ),
+      setMerged: t.procedure
+        .input(z.object({ merged: z.boolean() }))
+        .mutation(({ input }) => accounts.setMerged(input.merged)),
       stateUpdates: t.procedure.subscription(({ signal }) =>
         listenState(
           () => accounts.getAccountsState(),
@@ -733,7 +771,7 @@ export function createShellRouter(
         .input(z.object({ scene: z.enum(['friend', 'group']).nullable() }))
         .mutation(({ input }) => window.setViewingNotifications(input.scene)),
       openChatEvents: t.procedure.subscription(({ signal }) =>
-        listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
+        listenEvents<OpenChatTarget>((listener) => window.onOpenChat(listener), signal),
       ),
       openNotificationsEvents: t.procedure.subscription(({ signal }) =>
         listenEvents<Scene>((listener) => window.onOpenNotifications(listener), signal),

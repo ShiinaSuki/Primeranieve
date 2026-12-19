@@ -1,13 +1,17 @@
+import { productSlug } from '@acidify/cecilia-core/model/product';
+import { localSignerUrl } from '@acidify/cecilia-core/model/settings';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { type ProxyConfig, type Session, session } from 'electron';
 
 import { normalizeProxyUrl, type ProxyMode, type ShellPrefsStore } from '#main/plugins/prefs/service.ts';
+import type { SecretStore } from '#main/plugins/secrets/service.ts';
+import { LocalSigner } from './local-signer.ts';
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const networkPartition = 'cecilia-network';
+const networkPartition = `${productSlug}-network`;
 const signRequestTimeoutMs = 20_000;
 const maxSignBodyBytes = 2 * 1024 * 1024;
 
@@ -60,6 +64,7 @@ async function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
 export class NetworkService {
   static readonly token = serviceToken<NetworkService>('cecilia/NetworkService');
   readonly signBridgeUrl: string;
+  readonly localSigner: LocalSigner;
   private readonly prefs: ShellPrefsStore;
   private readonly logger: Logger;
   private readonly netSession: Session;
@@ -79,8 +84,10 @@ export class NetworkService {
     signBridgeUrl: string,
     signToken: string,
     logger: Logger,
+    localSigner: LocalSigner,
   ) {
     this.prefs = prefs;
+    this.localSigner = localSigner;
     this.netSession = netSession;
     this.server = server;
     this.signBridgeUrl = signBridgeUrl;
@@ -95,7 +102,7 @@ export class NetworkService {
     this.offPrefs = this.prefs.onChange((next) => this.syncProxy(next.proxyMode, next.proxyUrl));
   }
 
-  /** Performs an HTTP fetch through Cecilia's configured proxy session. */
+  /** Performs an HTTP fetch through Primeranieve's configured proxy session. */
   async fetch(input: string, init?: RequestInit): Promise<Response> {
     await this.proxyChain;
     return this.netSession.fetch(input, init);
@@ -183,7 +190,9 @@ export class NetworkService {
     if (typeof req.headers.authorization === 'string') headers.Authorization = req.headers.authorization;
 
     const clientAbort = new AbortController();
-    req.once('close', () => clientAbort.abort());
+    res.once('close', () => {
+      if (!res.writableEnded) clientAbort.abort();
+    });
     const signal = AbortSignal.any([
       this.abortController.signal,
       clientAbort.signal,
@@ -192,8 +201,11 @@ export class NetworkService {
 
     let upstream: Response;
     try {
-      upstream = await this.fetch(targetUrl, {
+      const local = targetUrl.startsWith(`${localSignerUrl}/`);
+      const endpoint = local ? await this.localSigner.resolve(targetUrl) : targetUrl;
+      upstream = await this.fetch(endpoint, {
         method: 'POST',
+        redirect: 'error',
         headers,
         body: new Uint8Array(body),
         signal,
@@ -222,16 +234,17 @@ export class NetworkService {
     res.end(responseBody);
   }
 
-  dispose() {
+  async dispose() {
     this.disposed = true;
     this.offPrefs?.();
     this.offPrefs = undefined;
     this.abortController.abort();
     this.server.closeAllConnections();
     this.server.close();
+    await this.localSigner.dispose();
   }
 
-  static async create(prefs: ShellPrefsStore, logger: Logger): Promise<NetworkService> {
+  static async create(prefs: ShellPrefsStore, secrets: SecretStore, logger: Logger): Promise<NetworkService> {
     const netSession = session.fromPartition(networkPartition);
     const initial = prefs.get();
     await netSession.setProxy(proxyConfigFor(initial.proxyMode, initial.proxyUrl));
@@ -267,7 +280,9 @@ export class NetworkService {
     }
 
     const signBridgeUrl = `http://127.0.0.1:${address.port}/sign/${signToken}`;
-    service = new NetworkService(prefs, netSession, server, signBridgeUrl, signToken, logger);
+    const signer = new LocalSigner(secrets);
+    await signer.load().catch(() => logger.warn('Could not load local provider authorization'));
+    service = new NetworkService(prefs, netSession, server, signBridgeUrl, signToken, logger, signer);
     return service;
   }
 }

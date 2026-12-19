@@ -9,6 +9,7 @@ import {
   type PluginConfigSchema,
   pluginApiVersion,
 } from '@acidify/cecilia-core/model/extension';
+import { productName } from '@acidify/cecilia-core/model/product';
 import type { Logger } from '@fraqjs/kernel';
 import { z } from 'zod';
 
@@ -182,7 +183,7 @@ export async function loadExternalExtensionManifest(
   if (data.apiVersion !== pluginApiVersion) {
     throw new AppError(
       'bad_request',
-      `该插件需要插件 API v${data.apiVersion}，当前 Cecilia 仅支持 v${pluginApiVersion}`,
+      `该插件需要插件 API v${data.apiVersion}，当前 ${productName} 仅支持 v${pluginApiVersion}`,
     );
   }
   if (reservedIds.has(data.id)) {

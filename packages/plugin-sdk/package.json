@@ -1,19 +1,13 @@
 {
   "name": "@acidify/cecilia-plugin-sdk",
-  "version": "0.22.0",
-  "description": "Official Plugin SDK and shared type contracts for Cecilia",
+  "version": "0.3.0",
+  "description": "Cecilia-compatible plugin SDK and shared type contracts for Primeranieve",
   "license": "GPL-3.0-only",
-  "homepage": "https://github.com/Wesley-Young/Cecilia#readme",
-  "bugs": {
-    "url": "https://github.com/Wesley-Young/Cecilia/issues"
-  },
+  "homepage": "https://github.com/ChunchunOwO/Primeranieve",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Wesley-Young/Cecilia.git",
+    "url": "git+https://github.com/ChunchunOwO/Primeranieve.git",
     "directory": "packages/plugin-sdk"
-  },
-  "publishConfig": {
-    "access": "public"
   },
   "type": "module",
   "sideEffects": false,
@@ -74,5 +68,6 @@
     "vite": {
       "optional": true
     }
-  }
+  },
+  "private": true
 }

@@ -12,14 +12,14 @@ type ShellPrefsOutput = ShellOutputs['prefs']['get'];
 type UiPrefs = ShellPrefsOutput['ui'];
 type UiPrefsPatch = NonNullable<ShellInputs['prefs']['update']['ui']>;
 
-/** What the top-left sidebar header displays while online: the signed-in account or the Cecilia logo. */
+/** What the top-left sidebar header displays while online: the signed-in account or the Primeranieve logo. */
 export type SidebarHeaderMode = UiPrefs['sidebarHeader'];
 
 export const sidebarHeaderModes: readonly SidebarHeaderMode[] = ['account', 'brand'];
 
 export const sidebarHeaderModeLabels = {
   account: '账号与 QQ 号',
-  brand: 'Cecilia Logo',
+  brand: '应用图标与名称',
 } satisfies Record<SidebarHeaderMode, string>;
 
 export function isSidebarHeaderMode(value: string): value is SidebarHeaderMode {

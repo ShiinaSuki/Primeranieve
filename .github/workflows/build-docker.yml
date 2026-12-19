@@ -107,11 +107,11 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/cecilia-server
+          images: ghcr.io/${{ github.repository_owner }}/primeranieve-server
           tags: ${{ steps.info.outputs.meta_tags }}
           labels: |
-            org.opencontainers.image.title=cecilia-server
-            org.opencontainers.image.description=Standalone headless HTTP/2 daemon for Cecilia
+            org.opencontainers.image.title=primeranieve-server
+            org.opencontainers.image.description=Standalone headless HTTP/2 daemon for Primeranieve
             org.opencontainers.image.version=${{ steps.info.outputs.version }}
             org.opencontainers.image.licenses=GPL-3.0-only
 
@@ -121,7 +121,7 @@ jobs:
         with:
           context: .
           load: true
-          tags: cecilia-server:smoke
+          tags: primeranieve-server:smoke
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -132,16 +132,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          version_out="$(docker run --rm cecilia-server:smoke --version)"
+          version_out="$(docker run --rm primeranieve-server:smoke --version)"
           echo "Container version: $version_out"
           [[ "$version_out" == *"$EXPECTED_VERSION"* ]]
 
-          if docker run --rm cecilia-server:smoke >/dev/null 2>&1; then
-            echo "Expected container to refuse binding 0.0.0.0 without CECILIA_SERVER_TOKEN" >&2
+          if docker run --rm primeranieve-server:smoke >/dev/null 2>&1; then
+            echo "Expected container to refuse binding 0.0.0.0 without PRIMERANIEVE_SERVER_TOKEN" >&2
             exit 1
           fi
 
-          cid="$(docker run -d --rm -p 127.0.0.1:14422:4422 -e CECILIA_SERVER_TOKEN=ci-smoke-token cecilia-server:smoke)"
+          cid="$(docker run -d --rm -p 127.0.0.1:14422:4422 -e PRIMERANIEVE_SERVER_TOKEN=ci-smoke-token primeranieve-server:smoke)"
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
 
           node <<'NODE'

@@ -3,6 +3,7 @@ import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
+import type { ConversationChange } from '#core/model/account-sessions.ts';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '#core/model/alert.ts';
 import type { LoginState } from '#core/model/login.ts';
 import { peerKey } from '#core/model/peer.ts';
@@ -27,6 +28,7 @@ function toAccountStatus(state: LoginState, unread: number): AccountStatus {
 export async function trackAccountStatus(
   ctx: ChatContext,
   onStatus: (status: AccountStatus) => void,
+  onConversation?: (change: ConversationChange) => void,
 ): Promise<() => void> {
   const client = ctx.resolve(ChatClient);
   const conversations = ctx.resolve(ConversationService);
@@ -51,9 +53,11 @@ export async function trackAccountStatus(
     onStatus(status);
   };
 
+  const showPreviews = () => client.loginState.kind === 'online' || client.loginState.kind === 'offline';
   const reloadConversations = async () => {
     const list = await conversations.list();
     if (disposed) return;
+    if (showPreviews()) onConversation?.({ kind: 'list', conversations: list });
     unreadByPeer.clear();
     for (const conversation of list) {
       unreadByPeer.set(peerKey(conversation.peer), { unread: conversation.unread, muted: conversation.muted });
@@ -61,14 +65,20 @@ export async function trackAccountStatus(
     publish(client.loginState);
   };
 
+  const offDeleted = ctx.on('store/conversation-deleted', ({ peer }) => {
+    unreadByPeer.delete(peerKey(peer));
+    onConversation?.({ kind: 'delete', peer });
+    publish(client.loginState);
+  });
   const offConversation = ctx.on('store/conversation', (conversation) => {
+    if (showPreviews()) onConversation?.({ kind: 'put', conversation });
     unreadByPeer.set(peerKey(conversation.peer), { unread: conversation.unread, muted: conversation.muted });
     publish(client.loginState);
   });
 
   const offLogin = ctx.on('client/login', (state) => {
     publish(state);
-    if (state.kind === 'online' || state.kind === 'logging-in' || state.kind === 'idle') {
+    if (state.kind === 'online' || state.kind === 'offline' || state.kind === 'logging-in' || state.kind === 'idle') {
       void reloadConversations().catch(() => undefined);
     }
   });
@@ -78,6 +88,7 @@ export async function trackAccountStatus(
   return () => {
     disposed = true;
     offConversation();
+    offDeleted();
     offLogin();
     unreadByPeer.clear();
   };

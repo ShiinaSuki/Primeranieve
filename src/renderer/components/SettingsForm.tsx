@@ -10,6 +10,7 @@ import {
   proxyModeLabels,
   proxyModes,
 } from '@/components/NetworkProxyCard';
+import SignOptions, { useSignOptions } from '@/components/SignOptions';
 import { core, errorMessage, fieldErrors, queryClient, shell } from '@/lib/rpc';
 
 interface ProxyConfig {
@@ -45,9 +46,8 @@ export default function SettingsForm({
   onSaved,
   onCancel,
 }: Props) {
-  const [signUrl, setSignUrl] = useState(settings.signUrl);
-  const [signToken, setSignToken] = useState('');
-  const [appInfo, setAppInfo] = useState(settings.appInfo);
+  const config = useSignOptions(settings);
+  const { signUrl, signToken, appInfo } = config;
   const [proxyMode, setProxyMode] = useState<ProxyMode>(proxy?.mode ?? 'system');
   const [proxyUrl, setProxyUrl] = useState(proxy?.url ?? '');
   const [proxyError, setProxyError] = useState<string>();
@@ -60,7 +60,7 @@ export default function SettingsForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || !config.validate()) return;
 
     const trimmedProxyUrl = proxyUrl.trim();
     if (proxy && proxyMode === 'custom' && !isValidProxyUrl(trimmedProxyUrl)) {
@@ -73,7 +73,7 @@ export default function SettingsForm({
 
     try {
       const next = await update.mutateAsync({ signUrl, signToken, appInfo });
-      setSignToken('');
+      config.clear();
       queryClient.setQueryData(core.settings.get.queryKey(), next);
 
       if (proxy) {
@@ -100,44 +100,14 @@ export default function SettingsForm({
           <Input className="font-mono text-muted" />
         </TextField>
       )}
-      <TextField
+      <SignOptions
+        settings={settings}
+        config={config}
+        errors={errors}
         variant={variant}
-        value={signUrl}
-        onChange={setSignUrl}
-        isDisabled={pending}
-        isInvalid={errors.signUrl !== undefined}
-      >
-        <Label>签名服务地址</Label>
-        <Input className="font-mono" placeholder="https://" spellCheck={false} autoFocus={autoFocus} />
-        <FieldError>{errors.signUrl}</FieldError>
-      </TextField>
-      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken} isDisabled={pending}>
-        <Label>签名服务 Token</Label>
-        <Input placeholder={settings.hasSignToken ? '已设置，留空不变' : ''} />
-      </TextField>
-      <Select
-        variant={variant}
-        selectedKey={appInfo}
-        onSelectionChange={(key) => key !== null && setAppInfo(String(key))}
-        isDisabled={pending}
-        isInvalid={errors.appInfo !== undefined}
-      >
-        <Label>协议版本</Label>
-        <Select.Trigger>
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover className="app-no-drag">
-          <ListBox>
-            {settings.appInfoOptions.map((option) => (
-              <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
-                {option.label}
-              </ListBox.Item>
-            ))}
-          </ListBox>
-        </Select.Popover>
-        <FieldError>{errors.appInfo}</FieldError>
-      </Select>
+        disabled={pending}
+        autoFocus={autoFocus}
+      />
       {proxy && (
         <div className="flex flex-col gap-2">
           <Select

@@ -1,5 +1,7 @@
 .git
 .github
+.cache
+primeranieve-server-data
 .vscode
 .DS_Store
 .env

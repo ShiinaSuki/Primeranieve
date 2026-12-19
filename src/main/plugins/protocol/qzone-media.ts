@@ -51,14 +51,14 @@ function parseTargetUrl(raw: string | null): URL | null {
 }
 
 export interface QzoneMediaHandler {
-  /** Handles `app://cecilia/qzone-media?url=...` protocol requests. */
+  /** Handles `app://primeranieve/qzone-media?url=...` protocol requests. */
   handle: (request: Request, url: URL) => Promise<Response>;
   /** Reads a validated `/qzone-media?url=...` image from the shared LRU cache or fetches it from Qzone CDN. */
   read: (url: URL) => Promise<CachedQzoneMedia | null>;
 }
 
 /**
- * Direct-to-CDN image proxy for Qzone media (`app://cecilia/qzone-media?url=...`).
+ * Direct-to-CDN image proxy for Qzone media (`app://primeranieve/qzone-media?url=...`).
  * Validates the target against QQ/Qzone CDN hosts, attaches a Qzone `Referer` so hotlink checks pass, verifies image
  * bytes, and keeps a small in-memory LRU cache for instant scroll/lightbox/clipboard reuse.
  */

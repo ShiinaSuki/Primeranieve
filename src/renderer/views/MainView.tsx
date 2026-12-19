@@ -6,18 +6,19 @@ import {
   isGroupMuted,
   isGroupShielded,
 } from '@acidify/cecilia-core/model/contact';
+import type { InboxItem } from '@acidify/cecilia-core/model/inbox';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey, type Scene, samePeer } from '@acidify/cecilia-core/model/peer';
-import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
+import { maxForwardMessages, summarize } from '@acidify/cecilia-core/model/segment';
 import { Button, Chip, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { Bookmark, Forward, Upload } from 'lucide-react';
+import { ArrowLeft, Bookmark, Forward, PanelLeftClose, PanelLeftOpen, Search, Upload } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
-import AppLogo from '@/components/AppLogo';
 import { type ChatActions, ChatActionsContext } from '@/components/ChatActions';
+import ChatHome from '@/components/ChatHome';
 import ChatTitle from '@/components/ChatTitle';
 import CollectionsPane from '@/components/CollectionsPane';
 import CollectionsSidebar from '@/components/CollectionsSidebar';
@@ -36,6 +37,16 @@ import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
 import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
 import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
+import GlobalSearch, { type Scope } from '@/components/GlobalSearch';
+import {
+  InboxPane,
+  type InboxSelection,
+  InboxSidebar,
+  KeywordDialog,
+  ReminderDialog,
+  type ReminderTarget,
+  useInboxSummary,
+} from '@/components/Inbox';
 import LogoutDialog from '@/components/LogoutDialog';
 import MessageList, {
   type MentionTarget,
@@ -44,6 +55,7 @@ import MessageList, {
   type UnreadTarget,
 } from '@/components/MessageList';
 import NotificationsPane from '@/components/NotificationsPane';
+import PeerAvatar from '@/components/PeerAvatar';
 import QzonePane from '@/components/QzonePane';
 import QzoneSidebar from '@/components/QzoneSidebar';
 import SettingsNav, { type SettingsSection } from '@/components/SettingsNav';
@@ -58,6 +70,7 @@ import SidebarTabs, {
 } from '@/components/SidebarTabs';
 import { chatSearchPanelId } from '@/extensions/chat-search';
 import { groupMembersPanelId } from '@/extensions/group-members';
+import { type AccountOwner, otherPeerKey, type SwitchProfile, useAccountRows } from '@/lib/account-sessions';
 import { historyInput, subscribeForwardFailure, watchOutgoingForward } from '@/lib/cache';
 import {
   formatMessagesForCollection,
@@ -66,11 +79,13 @@ import {
   setCollectionsAccount,
 } from '@/lib/collections';
 import { isFriendListReady } from '@/lib/contacts';
+import { draftScope, useDrafts, useOtherDrafts } from '@/lib/drafts';
 import { type ChatSession, setActiveChatSession } from '@/lib/extensions/chat-session';
 import { executeCommand, resolveMessageRowKind, useChatSidePanels, useNavViews } from '@/lib/extensions/registry';
 import { muteComposerNotice, muteUntilTime } from '@/lib/format';
 import { carriesExternalFiles, type DroppedImage } from '@/lib/image-drop';
 import { useKeybindingAction } from '@/lib/keybindings';
+import { useCompactChat } from '@/lib/media';
 import {
   hasCustomWindowControls,
   setMemberPanelOpen,
@@ -84,6 +99,7 @@ import { registerQzoneOpener, setQzoneAccount } from '@/lib/qzone';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
 import { useWindowTitle } from '@/lib/window-title';
+import { registerWorkspace } from '@/lib/workspace';
 
 /** Starts fetching a conversation's newest history page (and group members) immediately on click, before `ChatPane` mounts. */
 function prefetchPeer(peer: Peer) {
@@ -145,7 +161,17 @@ function useMuteRemainingSeconds(mutedUntil: number): number {
   return remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0;
 }
 
+interface MessageLocation {
+  peer: Peer;
+  seq: number;
+  finish: (found: boolean) => void;
+}
 interface ChatPaneProps {
+  sendAs?: AccountOwner;
+  listCollapsed: boolean;
+  toggleList: () => void;
+  location?: MessageLocation;
+  back?: { label: string; run: () => void };
   conversation: Conversation;
   online: boolean;
   selfUin: number | null;
@@ -155,7 +181,7 @@ interface ChatPaneProps {
   initialDraft: ComposerDraft | undefined;
   pendingImageDropSeq: number;
   takePendingImageDrop: (key: string) => DroppedImage | undefined;
-  onDraftChange: (peer: Peer, draft: ComposerDraft | undefined) => void;
+  onDraftChange: (peer: Peer, draft: ComposerDraft | undefined, expected?: ComposerDraft) => void;
   onOpenChat: (peer: Peer) => void;
   onSendMessage: (peer: Peer) => void;
 }
@@ -173,6 +199,11 @@ function pickMentionTarget(
 }
 
 const ChatPane = memo(function ChatPane({
+  sendAs,
+  listCollapsed,
+  toggleList,
+  location,
+  back,
   conversation,
   online,
   selfUin,
@@ -201,7 +232,11 @@ const ChatPane = memo(function ChatPane({
   });
   const composerMessageFlow = useComposerMessageFlow();
   const sidePanels = useChatSidePanels();
-  const membersOpen = useMemberPanelOpen();
+  const compact = useCompactChat();
+  const [compactMembers, setCompactMembers] = useState(false);
+  const desktopMembers = useMemberPanelOpen();
+  const membersOpen = compact ? compactMembers : desktopMembers;
+  const setMembers = compact ? setCompactMembers : setMemberPanelOpen;
   const [customSidePanel, setCustomSidePanel] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | undefined>(() => initialDraft?.replyTo);
   const cancelReply = useCallback(() => setReplyTo(undefined), []);
@@ -338,7 +373,7 @@ const ChatPane = memo(function ChatPane({
     return () => observer.disconnect();
   }, []);
   const saveDraft = useCallback(
-    (draft: ComposerDraft | undefined) => onDraftChange({ scene, uin }, draft),
+    (draft: ComposerDraft | undefined, expected?: ComposerDraft) => onDraftChange({ scene, uin }, draft, expected),
     [onDraftChange, scene, uin],
   );
   const group = peer.scene === 'group';
@@ -410,6 +445,7 @@ const ChatPane = memo(function ChatPane({
   }, [online, refreshFriendStatusMutate, refreshingFriendStatus, uin]);
   useKeybindingAction('chat.bottom', () => messageList.current?.jumpToBottom());
   useKeybindingAction('chat.search', () => void executeCommand('chat.search.toggle'));
+  useKeybindingAction('chat.toggleList', toggleList);
   useKeybindingAction('chat.members', group ? () => void executeCommand('group.members.toggle') : undefined);
   const [mentionTarget, setMentionTarget] = useState<MentionTarget | undefined>(() =>
     pickMentionTarget({ atMeSeq, replyMeSeq, atAllSeq }),
@@ -436,6 +472,18 @@ const ChatPane = memo(function ChatPane({
   }, []);
   const composer = useRef<ComposerHandle>(null);
   const messageList = useRef<MessageListHandle>(null);
+  useEffect(() => {
+    if (!location || !samePeer(location.peer, peer)) return;
+    const frame = requestAnimationFrame(() => {
+      const pending = messageList.current?.jumpToSeq(location.seq);
+      if (!pending) {
+        location.finish(false);
+        return;
+      }
+      void pending.then(location.finish, () => location.finish(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location, peer]);
   const focusComposerAfterExitSelectRef = useRef(false);
   const chatKey = peerKey(peer);
   useEffect(() => {
@@ -664,22 +712,18 @@ const ChatPane = memo(function ChatPane({
     ],
   );
   const activeSidePanel = customSidePanel ?? (group && membersOpen ? groupMembersPanelId : null);
-  const openSidePanel = useCallback((id: string) => {
-    if (id === groupMembersPanelId) {
-      setCustomSidePanel(null);
-      setMemberPanelOpen(true);
-    } else {
-      setMemberPanelOpen(false);
-      setCustomSidePanel(id);
-    }
-  }, []);
+  const openSidePanel = useCallback(
+    (id: string) => {
+      const members = id === groupMembersPanelId;
+      setCustomSidePanel(members ? null : id);
+      setMembers(members);
+    },
+    [setMembers],
+  );
   const closeSidePanel = useCallback(() => {
-    setCustomSidePanel((current) => {
-      if (current !== null) return null;
-      setMemberPanelOpen(false);
-      return null;
-    });
-  }, []);
+    if (customSidePanel === null) setMembers(false);
+    setCustomSidePanel(null);
+  }, [customSidePanel, setMembers]);
   const toggleSidePanel = useCallback(
     (id: string) => {
       if (activeSidePanel === id) closeSidePanel();
@@ -745,18 +789,55 @@ const ChatPane = memo(function ChatPane({
         className="flex min-w-0 flex-1 flex-col bg-background"
       >
         <header
-          className={`app-drag flex h-14 shrink-0 items-center gap-2 border-separator border-b pl-5 ${
-            hasCustomWindowControls ? 'pr-[152px]' : 'pr-5'
+          className={`app-drag flex h-16 shrink-0 items-center gap-2 border-separator border-b bg-sidebar/60 pl-5 max-[820px]:gap-1 max-[820px]:pl-4 ${
+            hasCustomWindowControls ? 'pr-[152px] max-[820px]:pr-36' : 'pr-5'
           }`}
         >
-          <h2 className={`-ml-2 flex min-w-0 ${titleMotion}`}>
-            <ChatTitle
-              conversation={conversation}
-              onShowMembers={group && activeSidePanel !== groupMembersPanelId ? openMembers : undefined}
-              openSidePanel={openSidePanel}
-            />
-          </h2>
-          <div className={`app-no-drag flex items-center gap-1.5 ${titleMotion}`}>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label={listCollapsed ? '展开会话列表' : '收起会话列表'}
+            aria-expanded={!listCollapsed}
+            aria-controls="workspace-sidebar"
+            onPress={toggleList}
+            className="app-no-drag -ml-2 size-8 shrink-0 rounded-lg text-muted hover:text-foreground"
+          >
+            <span title={listCollapsed ? '展开会话列表' : '收起会话列表'}>
+              {listCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+            </span>
+          </Button>
+          {back && (
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={back.label}
+              onPress={back.run}
+              className="app-no-drag size-8 shrink-0 rounded-lg text-muted"
+            >
+              <ArrowLeft className="size-4" />
+            </Button>
+          )}
+          {!compact && <PeerAvatar name={conversation.name} peer={conversation.peer} size="sm" className="mr-1" />}
+          <div className={`flex min-w-0 flex-col ${titleMotion}`}>
+            <h2 className="-ml-2 flex min-w-0">
+              <ChatTitle
+                conversation={conversation}
+                onShowMembers={group && activeSidePanel !== groupMembersPanelId ? openMembers : undefined}
+                openSidePanel={openSidePanel}
+              />
+            </h2>
+            {sendAs && (
+              <span
+                className="flex min-w-0 items-center gap-1.5 truncate text-[11px] text-muted leading-4"
+                title={sendAs.nickname}
+              >
+                发送账号 <span className="font-mono">{sendAs.uin}</span>
+              </span>
+            )}
+          </div>
+          <div className={`app-no-drag flex items-center gap-1.5 max-[820px]:gap-0.5 ${titleMotion}`}>
             <ExtensionSlot
               name="chat.header.actions"
               props={{
@@ -917,13 +998,18 @@ function isWindowFocused(): boolean {
 
 const builtinTabOrder: Record<BuiltinSidebarTab, number> = {
   chats: 0,
-  contacts: 1,
-  qzone: 2,
-  collections: 3,
+  inbox: 1,
+  contacts: 2,
+  qzone: 3,
+  collections: 4,
   settings: 98,
 };
 
 export default function MainView({
+  onSwitchAccount,
+  switchingAccount,
+  onRememberChat,
+  profileKey,
   state,
   conversations,
   initialChat,
@@ -931,7 +1017,14 @@ export default function MainView({
   state: LoginState;
   conversations: Conversation[];
   initialChat?: Peer;
+  profileKey: string;
+  onSwitchAccount: SwitchProfile;
+  switchingAccount: boolean;
+  onRememberChat: (peer?: Peer) => void;
 }) {
+  const { rows, owner, others } = useAccountRows(conversations);
+  const backend = useQuery(shell.backend.state.queryOptions()).data;
+  const accounts = useQuery(shell.accounts.state.queryOptions()).data;
   const navViews = useNavViews();
   const navModules = useMemo(() => buildNavModules(navViews), [navViews]);
   const validModuleIds = useMemo(() => navModules.map((module) => module.id), [navModules]);
@@ -941,24 +1034,44 @@ export default function MainView({
     (moduleId: string) => togglePinnedNavModule(moduleId, validModuleIds),
     [validModuleIds],
   );
+  const inbox = useInboxSummary();
+  const [inboxSelection, setInboxSelection] = useState<InboxSelection>({ view: 'pending' });
+  const inboxScroll = useRef(0);
+  const [editingKeywords, setEditingKeywords] = useState(false);
+  const [reminder, setReminder] = useState<ReminderTarget>();
+  const [listCollapsed, setListCollapsed] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchSeed, setSearchSeed] = useState<{ query: string; scope: Scope }>();
+  const [location, setLocation] = useState<MessageLocation>();
+  const locationRef = useRef<MessageLocation | undefined>(undefined);
+  const [origin, setOrigin] = useState<'search' | 'inbox'>();
+  const cancelLocation = useCallback(() => {
+    locationRef.current?.finish(false);
+    setOrigin(undefined);
+  }, []);
+  const openSearch = useCallback((query = '', scope: Scope = 'all') => {
+    setSearchSeed({ query, scope });
+    setSearchOpen(true);
+  }, []);
   const [tabState, setTabState] = useState<{ tab: SidebarTab; direction: -1 | 0 | 1 }>({ tab: 'chats', direction: 0 });
   const { tab, direction: tabDirection } = tabState;
   const tabIndexOf = useCallback(
     (id: SidebarTab) => {
       if (id in builtinTabOrder) return builtinTabOrder[id as BuiltinSidebarTab];
       const extIndex = navViews.findIndex((entry) => navViewTabId(entry) === id);
-      return extIndex === -1 ? 99 : 4 + extIndex;
+      return extIndex === -1 ? 99 : 5 + extIndex;
     },
     [navViews],
   );
   const setTab = useCallback(
     (next: SidebarTab) => {
+      if (next !== 'chats') cancelLocation();
       setTabState((prev) => {
         if (prev.tab === next) return prev;
         return { tab: next, direction: tabIndexOf(next) > tabIndexOf(prev.tab) ? 1 : -1 };
       });
     },
-    [tabIndexOf],
+    [cancelLocation, tabIndexOf],
   );
   const activeNavView = navViews.find((entry) => navViewTabId(entry) === tab);
   useEffect(() => registerQzoneOpener(() => setTab('qzone')), [setTab]);
@@ -992,27 +1105,33 @@ export default function MainView({
     direction: 0,
   }));
   const selectedChat = chatSelection.peer;
+  useEffect(() => onRememberChat(selectedChat), [selectedChat, onRememberChat]);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
-  const activeSelection = useDeferredValue(chatSelection);
+  const deferredSelection = useDeferredValue(chatSelection);
+  const activeSelection = location ? chatSelection : deferredSelection;
   const activeChat = activeSelection.peer;
   const pendingImageDropRef = useRef<{ peerKey: string; payload: DroppedImage } | undefined>(undefined);
   const [pendingImageDropSeq, setPendingImageDropSeq] = useState(0);
-  const switchChat = useCallback((peer: Peer) => {
-    setChatSelection((prev) => {
-      if (prev.peer && samePeer(prev.peer, peer)) return prev;
-      let direction: -1 | 0 | 1 = 0;
-      if (prev.peer) {
-        const list = conversationsRef.current;
-        const prevIndex = list.findIndex((item) => samePeer(item.peer, prev.peer as Peer));
-        const nextIndex = list.findIndex((item) => samePeer(item.peer, peer));
-        if (prevIndex !== -1 && nextIndex !== -1) direction = nextIndex > prevIndex ? 1 : -1;
-      }
-      return { peer, direction };
-    });
-    prefetchPeer(peer);
-  }, []);
+  const switchChat = useCallback(
+    (peer: Peer) => {
+      cancelLocation();
+      setChatSelection((prev) => {
+        if (prev.peer && samePeer(prev.peer, peer)) return prev;
+        let direction: -1 | 0 | 1 = 0;
+        if (prev.peer) {
+          const list = conversationsRef.current;
+          const prevIndex = list.findIndex((item) => samePeer(item.peer, prev.peer as Peer));
+          const nextIndex = list.findIndex((item) => samePeer(item.peer, peer));
+          if (prevIndex !== -1 && nextIndex !== -1) direction = nextIndex > prevIndex ? 1 : -1;
+        }
+        return { peer, direction };
+      });
+      prefetchPeer(peer);
+    },
+    [cancelLocation],
+  );
   const selectChat = useCallback(
     (peer: Peer) => {
       pendingImageDropRef.current = undefined;
@@ -1040,30 +1159,34 @@ export default function MainView({
     setSelectedContact({ kind: 'peer', peer: { scene: 'group', uin: groupUin } });
   }, []);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
+  const accountActions = {
+    onSwitchAccount,
+    switchingAccount,
+    onManageAccounts: () => {
+      setSettingsSection('account');
+      setTab('settings');
+    },
+  };
   const [promoted, setPromoted] = useState<PromotedPeer>();
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, ComposerDraft>>(() => new Map());
-  const setDraft = useCallback((peer: Peer, draft: ComposerDraft | undefined) => {
-    const key = peerKey(peer);
-    setDrafts((prev) => {
-      if (!draft) {
-        if (!prev.has(key)) return prev;
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      }
-      const next = new Map(prev);
-      next.set(key, draft);
-      return next;
-    });
-  }, []);
+  const { drafts, save: setDraft, loading: draftsLoading, failed: draftsFailed } = useDrafts(profileKey);
+  useEffect(() => {
+    if (draftsFailed) toast.danger('无法在本机保存草稿，退出前请备份未发送的内容');
+  }, [draftsFailed]);
+  const otherDrafts = useOtherDrafts(others.map((other) => draftScope(backend, other.id)));
   const draftPreviews = useMemo(() => {
     const previews = new Map<string, string>();
     for (const [key, draft] of drafts) {
       const summary = draftSummary(draft);
       if (summary) previews.set(key, summary);
     }
+    for (const [index, other] of others.entries()) {
+      for (const [key, draft] of otherDrafts[index] ?? []) {
+        const summary = draftSummary(draft);
+        if (summary) previews.set(otherPeerKey(other.id, key), summary);
+      }
+    }
     return previews;
-  }, [drafts]);
+  }, [drafts, others, otherDrafts]);
   const setActiveChat = useMutation(shell.window.setActiveChat.mutationOptions());
   const { mutate: syncActiveChat } = setActiveChat;
   useEffect(() => {
@@ -1111,6 +1234,48 @@ export default function MainView({
     },
     [setTab, switchChat],
   );
+  const showHome = useCallback(() => {
+    setListCollapsed(false);
+    cancelLocation();
+    setTab('chats');
+    setChatSelection({ peer: undefined, direction: 0 });
+  }, [cancelLocation, setTab]);
+  const navigate = useCallback(
+    (peer: Peer, seq?: number, from?: 'search' | 'inbox') => {
+      openChat(peer);
+      if (from) setOrigin(from);
+      if (!seq) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const request: MessageLocation = {
+          peer,
+          seq,
+          finish: (found) => {
+            if (locationRef.current === request) {
+              locationRef.current = undefined;
+              setLocation(undefined);
+            }
+            resolve(found);
+          },
+        };
+        locationRef.current = request;
+        setLocation(request);
+      });
+    },
+    [openChat],
+  );
+  useEffect(() => () => locationRef.current?.finish(false), []);
+  const showInbox = useCallback(() => setTab('inbox'), [setTab]);
+  const openTask = (item: InboxItem) => void navigate(item.peer, item.seq, 'inbox');
+  useEffect(
+    () =>
+      registerWorkspace({
+        open: navigate,
+        search: openSearch,
+        inbox: showInbox,
+        remind: (message) => setReminder({ id: message.id, text: summarize(message.segments), remindAt: null }),
+      }),
+    [navigate, openSearch, showInbox],
+  );
   const openNotifications = useCallback(
     (scene: Scene) => {
       setSelectedContact({ kind: 'notifications', scene });
@@ -1119,8 +1284,14 @@ export default function MainView({
     [setTab],
   );
   const sidebar = useRef<HTMLElement>(null);
+  const toggleList = useCallback(() => setListCollapsed((collapsed) => !collapsed), []);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  useKeybindingAction('nav.chats', () => setTab('chats'));
+  useKeybindingAction('nav.inbox', showInbox);
+  useKeybindingAction('nav.globalSearch', () => openSearch());
+  useKeybindingAction('nav.chats', () => {
+    setListCollapsed(false);
+    setTab('chats');
+  });
   useKeybindingAction('nav.contacts', () => setTab('contacts'));
   useKeybindingAction('nav.settings', () => setTab('settings'));
   useKeybindingAction('nav.commands', () => setCommandPaletteOpen((open) => !open));
@@ -1129,14 +1300,19 @@ export default function MainView({
     'nav.search',
     tab === 'settings'
       ? undefined
-      : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
+      : () => {
+          setListCollapsed(false);
+          requestAnimationFrame(() =>
+            sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
+          );
+        },
   );
   useKeybindingAction(
     'chat.close',
     selectedChat
       ? () => {
           pendingImageDropRef.current = undefined;
-          setChatSelection({ peer: undefined, direction: 0 });
+          showHome();
         }
       : undefined,
   );
@@ -1158,7 +1334,14 @@ export default function MainView({
     inList((list) => list.selectNextUnread()),
   );
   useRegisterPeerOpener(openChat);
-  useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
+  useSubscription(
+    shell.window.openChatEvents.subscriptionOptions(undefined, {
+      onData: ({ peer, profileId }) => {
+        if (profileId && profileId !== accounts?.activeId) onSwitchAccount(profileId, peer);
+        else openChat(peer);
+      },
+    }),
+  );
   useSubscription(shell.window.openNotificationsEvents.subscriptionOptions(undefined, { onData: openNotifications }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -1174,7 +1357,13 @@ export default function MainView({
     ...core.contacts.group.queryOptions({ uin: unlistedGroup ?? 0 }),
     enabled: unlistedGroup !== undefined,
   }).data;
-  const unlistedName = friend ? friendName(friend) : group ? groupName(group) : undefined;
+  const unlistedName = friend
+    ? friendName(friend)
+    : group
+      ? groupName(group)
+      : activeChat && (location || origin)
+        ? String(activeChat.uin)
+        : undefined;
   const unlistedMuted = friend ? friend.doNotDisturb : group ? isGroupMuted(group) : false;
   const unlistedAssistant = group ? isGroupAssistant(group) : false;
   const unlistedShielded = group ? isGroupShielded(group) : false;
@@ -1190,8 +1379,8 @@ export default function MainView({
   );
   const contactUnreadCount = notificationUnread.friend + notificationUnread.group;
   const unreadCount = useMemo(
-    () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
-    [conversations],
+    () => rows.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
+    [rows],
   );
   const lastConversationRef = useRef<Conversation>(undefined);
   if (listed) lastConversationRef.current = listed;
@@ -1232,16 +1421,54 @@ export default function MainView({
 
   return (
     <div className="flex h-full motion-safe:animate-fade-in">
-      <aside ref={sidebar} className="flex w-72 shrink-0 flex-col border-separator border-r bg-sidebar">
+      <SidebarTabs
+        accountActions={(accounts?.profiles.length ?? 0) > 1 ? accountActions : undefined}
+        active={tab}
+        inboxCount={inbox.data?.pending ?? 0}
+        onHome={showHome}
+        modules={navModules}
+        pinnedModuleIds={pinnedNavModules}
+        showMoreButton={showMoreInNavBar}
+        unreadCount={unreadCount}
+        contactUnreadCount={contactUnreadCount}
+        hasUpdate={hasUpdate}
+        onChange={(next) => {
+          if (next === 'chats') setListCollapsed(false);
+          setTab(next);
+        }}
+        onTogglePin={handleTogglePin}
+        onChatsReclick={listCollapsed && current ? toggleList : locateUnread}
+      />
+      <aside
+        id="workspace-sidebar"
+        ref={sidebar}
+        data-collapsed={tab === 'chats' && !!current && listCollapsed}
+        className="workspace-sidebar flex shrink-0 flex-col border-separator border-r bg-sidebar"
+      >
         {/* Leaves room for the macOS traffic lights and drags the window. */}
         {!hasCustomWindowControls && <div className="app-drag h-10 shrink-0" />}
-        <SidebarHeader state={state} />
+        <div className="flex shrink-0 items-center gap-1 pr-3">
+          <div className="min-w-0 flex-1">
+            <SidebarHeader state={state} {...accountActions} />
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label="全局搜索"
+            onPress={() => openSearch()}
+            className="app-no-drag size-8 shrink-0 rounded-lg text-muted hover:text-foreground"
+          >
+            <Search className="size-[18px]" />
+          </Button>
+        </div>
         {/* Keyed by tab, so each tab's list glides in the direction of the sliding indicator. */}
         <div key={tab} className={`flex min-h-0 flex-1 flex-col ${sidebarMotion}`}>
           {tab === 'chats' ? (
             <ConversationList
               ref={conversationList}
-              conversations={conversations}
+              onSwitchAccount={onSwitchAccount}
+              conversations={rows}
               online={online}
               selfUin={selfUin}
               selected={selectedChat}
@@ -1249,6 +1476,17 @@ export default function MainView({
               promoted={promoted}
               onSelect={selectChat}
               onDropImage={dropImageOnChat}
+              onSearchMessages={(q) => openSearch(q, 'messages')}
+            />
+          ) : tab === 'inbox' ? (
+            <InboxSidebar
+              selection={inboxSelection}
+              summary={inbox.data}
+              onChange={(selection) => {
+                inboxScroll.current = 0;
+                setInboxSelection(selection);
+              }}
+              onEdit={() => setEditingKeywords(true)}
             />
           ) : tab === 'contacts' ? (
             <ContactList
@@ -1274,18 +1512,6 @@ export default function MainView({
             </ExtensionErrorBoundary>
           ) : null}
         </div>
-        <SidebarTabs
-          active={tab}
-          modules={navModules}
-          pinnedModuleIds={pinnedNavModules}
-          showMoreButton={showMoreInNavBar}
-          unreadCount={unreadCount}
-          contactUnreadCount={contactUnreadCount}
-          hasUpdate={hasUpdate}
-          onChange={setTab}
-          onTogglePin={handleTogglePin}
-          onChatsReclick={locateUnread}
-        />
       </aside>
       {/* Keyed by top-level pane (not peer) so switching between chats keeps the header frame & composer anchored while content glides. */}
       <div
@@ -1312,6 +1538,8 @@ export default function MainView({
             titleValues={titleValues}
             onLogout={() => setLogoutOpen(true)}
           />
+        ) : tab === 'inbox' ? (
+          <InboxPane scroll={inboxScroll} selection={inboxSelection} onOpen={openTask} onRemind={setReminder} />
         ) : tab === 'contacts' ? (
           selectedContact?.kind === 'notifications' ? (
             <NotificationsPane
@@ -1325,15 +1553,28 @@ export default function MainView({
           ) : (
             <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
           )
+        ) : current && draftsLoading ? (
+          <div className="m-auto text-muted text-sm">正在恢复草稿…</div>
         ) : current ? (
           // Everything in it, from the draft to the message being replied to, belongs to one conversation.
           <ChatPane
             key={peerKey(current.peer)}
+            sendAs={owner}
+            listCollapsed={listCollapsed}
+            toggleList={toggleList}
             conversation={current}
             online={state.kind === 'online'}
             selfUin={selfUin}
             windowFocused={windowFocused}
             enterDirection={activeSelection.direction}
+            location={location}
+            back={
+              origin === 'search'
+                ? { label: '返回搜索结果', run: () => setSearchOpen(true) }
+                : origin === 'inbox'
+                  ? { label: '返回收件箱', run: showInbox }
+                  : undefined
+            }
             initialDraft={drafts.get(peerKey(current.peer))}
             pendingImageDropSeq={pendingImageDropSeq}
             takePendingImageDrop={takePendingImageDrop}
@@ -1342,16 +1583,29 @@ export default function MainView({
             onSendMessage={promotePeer}
           />
         ) : (
-          <section className="flex flex-1 flex-col">
-            {/* Keep the top strip draggable while leaving the body open to pointer events so the eyes can track it. */}
-            <div className="app-drag h-14 shrink-0" />
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 pb-14 text-muted">
-              <AppLogo size="lg" trackPointer className="shadow-sm" />
-              <p className="text-sm">选择一个会话</p>
-            </div>
-          </section>
+          <ChatHome
+            onSearch={(kind) => openSearch('', kind ?? 'all')}
+            onInbox={showInbox}
+            onOpen={openTask}
+            onRemind={setReminder}
+          />
         )}
       </div>
+      <GlobalSearch
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        conversations={conversations}
+        online={online}
+        initial={searchSeed}
+        onSelect={(peer, seq) => {
+          setSearchOpen(false);
+          void navigate(peer, seq, 'search');
+        }}
+      />
+      {editingKeywords && (
+        <KeywordDialog keywords={inbox.data?.keywords ?? []} onClose={() => setEditingKeywords(false)} />
+      )}
+      {reminder && <ReminderDialog target={reminder} onClose={() => setReminder(undefined)} />}
       <LogoutDialog isOpen={logoutOpen} onClose={() => setLogoutOpen(false)} />
       <CommandPalette isOpen={commandPaletteOpen} onClose={() => setCommandPaletteOpen(false)} />
     </div>

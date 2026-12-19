@@ -14,6 +14,7 @@ import { groupEssenceEssentialExtension } from './group-essence';
 import { groupFilesEssentialExtension } from './group-files';
 import { groupMembersEssentialExtension } from './group-members';
 import { imageSummaryRendererExtension } from './image-summary';
+import { inboxEssentialExtension } from './inbox';
 import { lightAppEssentialExtension } from './light-app';
 import { markdownEssentialExtension } from './markdown';
 import { mediaMessagesEssentialExtension } from './media-messages';
@@ -24,6 +25,7 @@ import { reactionsEssentialExtension } from './reactions';
 
 /** Always-on essential extensions running on the standard RendererExtensionContext API. */
 export const essentialRendererExtensions: readonly RendererExtensionDefinition[] = [
+  inboxEssentialExtension,
   collectionsEssentialExtension,
   chatSearchEssentialExtension,
   groupMembersEssentialExtension,

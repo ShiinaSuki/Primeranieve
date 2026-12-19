@@ -156,7 +156,7 @@ export interface ExtensionManifest {
   configSchema?: PluginConfigSchema;
   /** Whether an external plugin declares a main-process code entrypoint (`main`). */
   hasMainEntry?: boolean;
-  /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://cecilia/ext-plugins/<id>/...` for external plugins. */
+  /** Relative renderer entry path (e.g. `renderer.mjs`) served via `app://primeranieve/ext-plugins/<id>/...` for external plugins. */
   rendererEntry?: string;
   /** Relative stylesheet path (e.g. `styles.css`) auto-mounted into the renderer while active. */
   stylesEntry?: string;

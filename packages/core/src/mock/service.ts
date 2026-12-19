@@ -107,7 +107,7 @@ import {
 import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 
-const self: SelfInfo = { uin: 10000, nickname: 'Cecilia' };
+const self: SelfInfo = { uin: 10000, nickname: 'Primeranieve' };
 
 const mockStrangers: ReadonlyMap<number, { nickname: string; bio: string }> = new Map([
   [30001, { nickname: 'メル', bio: '占卜、写代码，偶尔画插画。' }],
@@ -124,7 +124,7 @@ const mockStrangers: ReadonlyMap<number, { nickname: string; bio: string }> = ne
   [30012, { nickname: '青柠苏打', bio: '安静看书' }],
 ]);
 
-function createMockFriendNotifications(now: number): FriendNotification[] {
+function createMockFriendNotifications(now: number, self: SelfInfo): FriendNotification[] {
   const hour = 3600;
   const day = 86_400;
   return [
@@ -135,8 +135,8 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUin: self.uin,
       targetUid: 'u_mock_self',
       state: 'pending',
-      comment: '你好！在 Cecilia 开发组看到你的分享，想加个好友交流 Electron 插件架构。',
-      via: '来自群聊 Cecilia 开发组',
+      comment: '你好！在 Primeranieve 开发组看到你的分享，想加个好友交流 Electron 插件架构。',
+      via: '来自群聊 Primeranieve 开发组',
       isFiltered: false,
     },
     {
@@ -147,7 +147,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUid: 'u_mock_self',
       state: 'pending',
       comment:
-        '问题1：从哪里找到我的？\n回答：Cecilia GitHub 仓库\n问题2：平时主要写什么技术栈？\n回答：TypeScript / Electron',
+        '问题1：从哪里找到我的？\n回答：Primeranieve GitHub 仓库\n问题2：平时主要写什么技术栈？\n回答：TypeScript / Electron',
       via: '通过 QQ 号搜索',
       isFiltered: false,
     },
@@ -158,7 +158,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUin: 30004,
       targetUid: 'u_mock_30004',
       state: 'pending',
-      comment: '你好，我是 Cecilia，方便加一下吗？',
+      comment: '你好，我是 Primeranieve，方便加一下吗？',
       via: '来自群聊 前端交流群',
       isFiltered: false,
     },
@@ -182,7 +182,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUid: 'u_mock_self',
       state: 'accepted',
       comment: '劳伦斯来加你啦',
-      via: '来自群聊 Cecilia 开发组',
+      via: '来自群聊 Primeranieve 开发组',
       isFiltered: false,
     },
     {
@@ -237,7 +237,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
       targetUid: 'u_mock_self',
       state: 'accepted',
       comment: '请多关照',
-      via: '来自群聊 Cecilia 开发组',
+      via: '来自群聊 Primeranieve 开发组',
       isFiltered: false,
     },
     {
@@ -265,7 +265,7 @@ function createMockFriendNotifications(now: number): FriendNotification[] {
   ];
 }
 
-function createMockFilteredFriendNotifications(now: number): FriendNotification[] {
+function createMockFilteredFriendNotifications(now: number, self: SelfInfo): FriendNotification[] {
   const hour = 3600;
   return [
     {
@@ -293,13 +293,16 @@ function createMockFilteredFriendNotifications(now: number): FriendNotification[
   ];
 }
 
-function createMockGroupNotifications(now: number): { normal: GroupNotification[]; filtered: GroupNotification[] } {
+function createMockGroupNotifications(
+  now: number,
+  self: SelfInfo,
+): { normal: GroupNotification[]; filtered: GroupNotification[] } {
   const baseSeq = BigInt(now) * 1_000_000n;
   const states: readonly RequestState[] = ['pending', 'accepted', 'rejected'];
   const groupUins = [20001, 20002, 20003, 20004, 29999];
   const strangerUins = [30001, 30002, 30003, 30004, 30005, 30006, 30007, 30008, 30009, 30012];
   const comments = [
-    '问题：在哪看见的这个群\n答案：Wesley-Young/Cecilia',
+    '问题：在哪看见的这个群\n答案：ChunchunOwO/Primeranieve',
     '问题：常用开发语言\n答案：TypeScript',
     '',
     '朋友推荐进群交流前端和 Electron 开发经验，希望能一起学习！',
@@ -593,7 +596,7 @@ const groups: Group[] = [
   {
     uin: 20001,
     remark: '',
-    name: 'Cecilia 开发组',
+    name: 'Primeranieve 开发组',
     memberCount: members.length,
     capacity: 200,
     createdAt: 1_616_000_000,
@@ -681,7 +684,7 @@ const lines = [
   '我先看看日志',
   '周末有人一起吃火锅吗',
   '这个 bug 我能复现，稍等',
-  '已经推上去了，看看这个仓库 https://github.com/Wesley-Young/Cecilia',
+  '已经推上去了，看看这个仓库 https://github.com/ChunchunOwO/Primeranieve',
   '哈哈哈哈',
   '刚看了下最新版发布说明 https://github.com/electron/electron/releases/latest',
   '协议栈可以看看这个组织 https://github.com/LagrangeDev',
@@ -705,7 +708,7 @@ const mockNudgeTemplates = [
   { action: '', suffix: '的头', actionImgUrl: mockNudgeStarImg },
 ] as const;
 
-const mockQrCodeUrl = 'https://xui.ptlogin2.qq.com/ssl/ptqrlogin?qrsig=cecilia-mock-session-preview-qrcode';
+const mockQrCodeUrl = 'https://xui.ptlogin2.qq.com/ssl/ptqrlogin?qrsig=primeranieve-mock-session-preview-qrcode';
 
 function placeholderQrCode(): string {
   const cells: string[] = [];
@@ -747,7 +750,7 @@ function terminalIllustration(width: number, height: number): string {
   <circle cx="80" cy="62" r="7" fill="#f87171"/>
   <circle cx="104" cy="62" r="7" fill="#fbbf24"/>
   <circle cx="128" cy="62" r="7" fill="#4ade80"/>
-  <text x="480" y="67" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">cecilia — pnpm typecheck &amp;&amp; pnpm build</text>
+  <text x="480" y="67" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16">primeranieve — pnpm typecheck &amp;&amp; pnpm build</text>
   <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="21">
     <text x="84" y="142" fill="#60a5fa">$</text>
     <text x="110" y="142" fill="#e2e8f0">pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm build</text>
@@ -1341,15 +1344,15 @@ function mockFaceMessage(at: number): Segment[] {
 }
 
 const mockFiles: readonly { name: string; size: number }[] = [
-  { name: 'Cecilia 架构设计与协议说明_v2.4.pdf', size: 4_620_288 },
+  { name: 'Primeranieve 架构设计与协议说明_v2.4.pdf', size: 4_620_288 },
   { name: '2026年第四季度产品研发规划与版本排期详细清单（最终修订版）.docx', size: 1_342_510 },
   { name: '性能基准测试数据.xlsx', size: 518_400 },
   { name: '桌面端设计评审汇报.pptx', size: 9_845_120 },
-  { name: 'cecilia-logs-20261201.zip', size: 44_302_336 },
+  { name: 'primeranieve-logs-20261201.zip', size: 44_302_336 },
   { name: '交互动效录屏_高帧率.mp4', size: 134_217_728 },
   { name: '提示音采样_母带.flac', size: 31_457_280 },
   { name: 'SegmentView.tsx', size: 14_820 },
-  { name: 'Cecilia-0.4.0-arm64.dmg', size: 162_529_280 },
+  { name: 'Primeranieve-0.1.0-mac-arm64.dmg', size: 162_529_280 },
   { name: '启动页设计稿.psd', size: 19_482_100 },
   { name: '更新日志.txt', size: 4_920 },
   { name: 'backup.dat', size: 782_336 },
@@ -1471,8 +1474,8 @@ function synthesizeMockWebm(portrait: boolean, durationSec: number): Uint8Array 
     concatBytes([
       ebmlUint([0x2a, 0xd7, 0xb1], 1_000_000),
       ebmlFloat64([0x44, 0x89], durationMs),
-      ebmlAscii([0x4d, 0x80], 'Cecilia'),
-      ebmlAscii([0x57, 0x41], 'Cecilia'),
+      ebmlAscii([0x4d, 0x80], 'Primeranieve'),
+      ebmlAscii([0x57, 0x41], 'Primeranieve'),
     ]),
   );
 
@@ -1577,7 +1580,7 @@ function mockForward(at: number): Segment {
   return {
     type: 'forward',
     resId: 'mock-forward-long',
-    title: 'Cecilia 开发组的聊天记录',
+    title: 'Primeranieve 开发组的聊天记录',
     preview: [
       'Abel: 有人知道签名服务怎么配置吗？',
       '劳伦斯: 在设置里的账号页填地址就行',
@@ -1666,10 +1669,10 @@ function mockLightApp(at: number): Segment {
       appName: 'com.tencent.contact.lua',
       payload: JSON.stringify({
         app: 'com.tencent.contact.lua',
-        prompt: '[推荐群聊] Cecilia 开发组',
+        prompt: '[推荐群聊] Primeranieve 开发组',
         meta: {
           contact: {
-            nickname: 'Cecilia 开发组',
+            nickname: 'Primeranieve 开发组',
             contact: '桌面 IM 客户端开发讨论，提 bug 请带上日志',
             avatar: placeholderImage({ width: 400, height: 400, sticker: false, hue: 175 }),
             tag: '群名片',
@@ -1691,11 +1694,11 @@ function mockLightApp(at: number): Segment {
         meta: {
           news: {
             title: '邀请你加入群聊',
-            desc: '邀请你加入群聊“Cecilia 体验群”，进入可查看详情。',
+            desc: '邀请你加入群聊“Primeranieve 体验群”，进入可查看详情。',
             preview: placeholderImage({ width: 400, height: 400, sticker: false, hue: 260 }),
             tag: '邀请加群',
             tagIcon: mockLightAppIcon(260, '群'),
-            jumpUrl: `mqqapi://group/invite_join?src_type=internal&version=1&groupcode=20099&msgseq=${seq}&groupname=${encodeURIComponent('Cecilia 体验群')}&senderuin=10001&receiveruin=${self.uin}`,
+            jumpUrl: `mqqapi://group/invite_join?src_type=internal&version=1&groupcode=20099&msgseq=${seq}&groupname=${encodeURIComponent('Primeranieve 体验群')}&senderuin=10001&receiveruin=${self.uin}`,
           },
         },
       }),
@@ -1836,7 +1839,7 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
           {
             type: 'file',
             fileId: 'mock-file-arch-v24',
-            name: 'Cecilia 架构设计与协议说明_v2.4.pdf',
+            name: 'Primeranieve 架构设计与协议说明_v2.4.pdf',
             size: 4_620_288,
             hash: 'mock-hash-arch-v24',
           },
@@ -1850,7 +1853,7 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
         segments: [
           {
             type: 'text',
-            text: '刚看了下最新提交，几个主题色的对比度都调顺了 https://github.com/Wesley-Young/Cecilia',
+            text: '刚看了下最新提交，几个主题色的对比度都调顺了 https://github.com/ChunchunOwO/Primeranieve',
           },
         ],
       },
@@ -1895,7 +1898,10 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
         senderUin: 10001,
         hour: 20,
         minute: 28,
-        segments: [{ type: 'text', text: '今晚发版前我再把深浅色模式和最小窗口过一遍' }],
+        segments: [
+          { type: 'mention', uin: self.uin, name: self.nickname },
+          { type: 'text', text: ' 发版前能帮我确认一下 Windows 版的安装包吗？' },
+        ],
       },
     ],
   ],
@@ -1923,7 +1929,7 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
     [
       {
         offset: 1,
-        senderUin: 10004,
+        senderUin: self.uin,
         hour: 19,
         minute: 59,
         segments: [{ type: 'text', text: '圆角和阴影层级统一之后，设置页看起来清爽很多' }],
@@ -1933,6 +1939,7 @@ const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = new Map
         senderUin: 10003,
         hour: 20,
         minute: 6,
+        replyOffset: 1,
         segments: [{ type: 'text', text: '暗色模式的分割线透明度调成现在的刚好' }],
       },
     ],
@@ -2108,6 +2115,7 @@ const initialConversationSeeds: readonly { peer: Peer; offsets: readonly number[
 ];
 
 export interface MockOptions {
+  profileId?: string | null;
   /** Suppress periodic random group chatter (useful for capturing stable screenshots). */
   quiet?: boolean | undefined;
 }
@@ -2118,11 +2126,8 @@ export class MockClient extends ChatClient {
   private generation = 0;
   /** The newest seq per conversation. */
   private readonly latest = new Map<string, number>();
-  /**
-   * Where seqs start this run. It grows with the clock, so a restarted mock never reuses a seq an earlier run left
-   * in the database (the store would take the new message for one it already has).
-   */
-  private readonly base = Math.floor(Date.now() / 1000) - 1_700_000_000;
+  // A fresh database gets a realistic starting sequence. Reopening it must not create fresh copies of the demo tasks.
+  private base = Math.floor(Date.now() / 1000) - 1_700_000_000;
   /** Fixed evening wall-clock anchor (20:30 today) so mock timelines are realistic and deterministic at any hour. */
   private readonly baseTime = showcaseClock(20, 30);
   private readonly quiet: boolean;
@@ -2156,19 +2161,27 @@ export class MockClient extends ChatClient {
   private readonly groupNotificationsNormal: GroupNotification[];
   private readonly groupNotificationsFiltered: GroupNotification[];
   private readonly customFaces: CustomFace[] = getMockCustomFaces();
-  private readonly collectionStore = new MockCollectionStore(self.uin);
+  private readonly identity: SelfInfo;
+  private readonly collectionStore: MockCollectionStore;
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext, options: MockOptions = {}) {
     super();
     this.ctx = ctx;
+    this.identity = options.profileId === 'mock-work' ? { uin: 90002, nickname: '工作号' } : self;
+    this.collectionStore = new MockCollectionStore(this.identity.uin);
     this.quiet = options.quiet === true;
     const now = this.baseTime;
-    this.friendNotificationsNormal = createMockFriendNotifications(now);
-    this.friendNotificationsFiltered = createMockFilteredFriendNotifications(now);
-    const groupNotifications = createMockGroupNotifications(now);
+    this.friendNotificationsNormal = createMockFriendNotifications(now, this.identity);
+    this.friendNotificationsFiltered = createMockFilteredFriendNotifications(now, this.identity);
+    const groupNotifications = createMockGroupNotifications(now, this.identity);
     this.groupNotificationsNormal = groupNotifications.normal;
     this.groupNotificationsFiltered = groupNotifications.filtered;
+  }
+
+  resume(tails: readonly { scene: Peer['scene']; peer_uin: number; last: number }[]) {
+    if (tails.length) this.base = Math.min(...tails.map((t) => t.last));
+    for (const t of tails) this.latest.set(peerKey({ scene: t.scene, uin: t.peer_uin }), t.last);
   }
 
   get loginState(): LoginState {
@@ -2190,7 +2203,7 @@ export class MockClient extends ChatClient {
     }
     if (this.generation !== generation) return;
     this.loggedInBefore = true;
-    this.setState({ kind: 'online', self });
+    this.setState({ kind: 'online', self: this.identity });
     if (!this.seeded) {
       this.later(250, () => {
         if (this.state.kind !== 'online' || this.seeded) return;
@@ -2286,18 +2299,20 @@ export class MockClient extends ChatClient {
     let list = this.membersByGroup.get(group);
     if (!list) {
       const initialMutedUntil = Math.floor(Date.now() / 1000) + 2 * 3600;
-      list = members.map((entry) => {
+      list = members.map((seed) => {
+        const entry =
+          seed.uin === self.uin ? member(this.identity.uin, this.identity.nickname, { role: 'admin' }) : seed;
         const specialConcerned = entry.uin === 10001 || entry.uin === 10003;
         const base =
           entry.uin === 10006
             ? { ...entry, mutedUntil: initialMutedUntil, specialConcerned }
             : { ...entry, specialConcerned };
         if (group === 20002) {
-          if (base.uin === self.uin) return { ...base, role: 'owner', title: '群主大人' };
+          if (base.uin === this.identity.uin) return { ...base, role: 'owner', title: '群主大人' };
           if (base.uin === 10001) return { ...base, role: 'admin' };
           return base;
         }
-        if (group !== 20001 && base.uin === self.uin) {
+        if (group !== 20001 && base.uin === this.identity.uin) {
           return { ...base, role: 'member' };
         }
         return base;
@@ -2335,7 +2350,7 @@ export class MockClient extends ChatClient {
         senderUin: 10004,
         time: now - 2 * day,
         content:
-          '开发文档和接口约定已整理到仓库（https://github.com/Wesley-Young/Cecilia），新加入的同学可以先浏览一遍。遇到协议层问题请先对照 https://github.com/LagrangeDev/acidify 对应版本源码确认行为。',
+          '开发文档和接口约定已整理到仓库（https://github.com/ChunchunOwO/Primeranieve），新加入的同学可以先浏览一遍。遇到协议层问题请先对照 https://github.com/LagrangeDev/acidify 对应版本源码确认行为。',
         imageUrl: null,
         isPinned: false,
         confirmRequired: false,
@@ -2355,7 +2370,7 @@ export class MockClient extends ChatClient {
         id: 'mock-announce-4',
         senderUin: 99999,
         time: 1_709_092_800,
-        content: '欢迎来到 Cecilia 开发组！提问请尽量附上系统版本、复现步骤与相关日志。',
+        content: '欢迎来到 Primeranieve 开发组！提问请尽量附上系统版本、复现步骤与相关日志。',
         imageUrl: null,
         isPinned: false,
         confirmRequired: false,
@@ -2450,7 +2465,7 @@ export class MockClient extends ChatClient {
     );
     if (!target) throw new AppError('not_found', '入群申请不存在或已处理');
     target.state = accept ? 'accepted' : 'rejected';
-    target.operatorUin = self.uin;
+    target.operatorUin = this.identity.uin;
     if (accept) {
       const joiningUin = target.type === 'invited-join-request' ? target.targetUin : target.initiatorUin;
       const list = this.groupMembersOf(group);
@@ -2466,7 +2481,9 @@ export class MockClient extends ChatClient {
       this.ctx.emit('client/group-member-increase', {
         group,
         uin: joiningUin,
-        ...(target.type === 'invited-join-request' ? { invitorUin: target.initiatorUin } : { operatorUin: self.uin }),
+        ...(target.type === 'invited-join-request'
+          ? { invitorUin: target.initiatorUin }
+          : { operatorUin: this.identity.uin }),
       });
     }
   }
@@ -2482,7 +2499,7 @@ export class MockClient extends ChatClient {
     if (accept && !this.groupList.some((item) => item.uin === group)) {
       this.groupList.push({
         uin: group,
-        name: group === 20099 ? 'Cecilia 体验群' : `QQ 群 ${group}`,
+        name: group === 20099 ? 'Primeranieve 体验群' : `QQ 群 ${group}`,
         remark: '',
         memberCount: 42,
         capacity: 200,
@@ -2507,7 +2524,7 @@ export class MockClient extends ChatClient {
         friend?.nickname ??
         member?.nickname ??
         stranger?.nickname ??
-        (uin === self.uin ? self.nickname : `用户 ${uin}`),
+        (uin === this.identity.uin ? this.identity.nickname : `用户 ${uin}`),
       bio: friend?.bio ?? stranger?.bio ?? (uin % 2 === 0 ? '这个人很懒，什么都没写。' : ''),
       gender: friend?.gender ?? (['male', 'female', 'unknown'] as const)[uin % 3] ?? 'unknown',
       age: friend?.age ?? 18 + (uin % 20),
@@ -2555,7 +2572,7 @@ export class MockClient extends ChatClient {
     }
     if (title.includes('失败')) throw new AppError('bad_gateway', '模拟的设置失败');
     const list = this.groupMembersOf(group);
-    const me = list.find((candidate) => candidate.uin === self.uin);
+    const me = list.find((candidate) => candidate.uin === this.identity.uin);
     if (me?.role !== 'owner') throw new AppError('precondition_failed', '只有群主才能授予群头衔');
     const index = list.findIndex((member) => member.uin === uin);
     const member = list[index];
@@ -2569,7 +2586,7 @@ export class MockClient extends ChatClient {
       throw new AppError('bad_request', '禁言时长须在 1 分钟至 30 天之间');
     }
     const list = this.groupMembersOf(group);
-    const me = list.find((candidate) => candidate.uin === self.uin);
+    const me = list.find((candidate) => candidate.uin === this.identity.uin);
     const index = list.findIndex((candidate) => candidate.uin === uin);
     const target = list[index];
     if (!target) throw new AppError('not_found', '群成员不存在');
@@ -2578,7 +2595,7 @@ export class MockClient extends ChatClient {
     }
     const mutedUntil = duration > 0 ? Math.floor(Date.now() / 1000) + duration : 0;
     list[index] = { ...target, mutedUntil };
-    this.ctx.emit('client/group-mute', { group, userUin: uin, operatorUin: self.uin, duration });
+    this.ctx.emit('client/group-mute', { group, userUin: uin, operatorUin: this.identity.uin, duration });
   }
 
   async setGroupMsgMask(group: number, msgMask: GroupMsgMask): Promise<void> {
@@ -2770,13 +2787,13 @@ export class MockClient extends ChatClient {
     // The server echoes messages sent from this account back to every device, this one included.
     const selfMember =
       peer.scene === 'group'
-        ? this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === self.uin)
+        ? this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === this.identity.uin)
         : undefined;
     this.emitMessage({
       peer,
       seq,
       time,
-      sender: { uin: self.uin, name: selfMember ? memberName(selfMember) : self.nickname },
+      sender: { uin: this.identity.uin, name: selfMember ? memberName(selfMember) : this.identity.nickname },
       ...(selfMember ? { senderMember: this.toSenderMember(selfMember) } : {}),
       segments: echoed,
       reactions: [],
@@ -2820,7 +2837,7 @@ export class MockClient extends ChatClient {
         let segments: Segment[];
         if (i === mentionIndex && mentionKind === '@me') {
           segments = [
-            { type: 'mention', uin: self.uin, name: self.nickname },
+            { type: 'mention', uin: this.identity.uin, name: this.identity.nickname },
             { type: 'text', text: ` ${label}` },
           ];
         } else if (i === mentionIndex && mentionKind === '@all') {
@@ -2833,8 +2850,8 @@ export class MockClient extends ChatClient {
             {
               type: 'reply',
               seq: Math.max(1, this.latestSeq(target)),
-              senderUin: self.uin,
-              senderName: self.nickname,
+              senderUin: this.identity.uin,
+              senderName: this.identity.nickname,
               time: this.mockNow() - 60,
               segments: [{ type: 'text', text: '之前发过的一条消息' }],
             },
@@ -2853,7 +2870,7 @@ export class MockClient extends ChatClient {
   private triggerMockGroupNotice(group: number, seq: number, command: string): boolean {
     const groupMembers = this.groupMembersOf(group);
     const admin = groupMembers.find((candidate) => candidate.role === 'owner' || candidate.role === 'admin');
-    const other = groupMembers.find((candidate) => candidate.uin !== self.uin && candidate.uin !== admin?.uin);
+    const other = groupMembers.find((candidate) => candidate.uin !== this.identity.uin && candidate.uin !== admin?.uin);
     const operatorUin = admin?.uin ?? 10001;
     const targetUin = other?.uin ?? 10002;
     const joinerUin = 10008;
@@ -2901,7 +2918,7 @@ export class MockClient extends ChatClient {
         emitMute(200, targetUin, 0);
         return true;
       case '/mute-self':
-        emitMute(200, self.uin, 60);
+        emitMute(200, this.identity.uin, 60);
         return true;
       case '/whole-mute':
         emitWholeMute(200, true);
@@ -2919,7 +2936,7 @@ export class MockClient extends ChatClient {
         emit(200, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, operatorUin }));
         emit(350, () => this.ctx.emit('client/group-member-increase', { group, uin: joinerUin, invitorUin }));
         emitMute(500, targetUin, 600);
-        emitMute(650, self.uin, 93_600);
+        emitMute(650, this.identity.uin, 93_600);
         emitMute(800, targetUin, 0);
         emitWholeMute(950, true);
         emitWholeMute(1100, false);
@@ -2928,7 +2945,7 @@ export class MockClient extends ChatClient {
           this.ctx.emit('client/group-essence', {
             group,
             seq: Math.max(1, seq - 1),
-            operatorUin: self.uin,
+            operatorUin: this.identity.uin,
             isSet: false,
           }),
         );
@@ -2954,6 +2971,8 @@ export class MockClient extends ChatClient {
   /** Emits the latest scripted message(s) for each showcase peer once after login to populate the sidebar. */
   private seedInitialConversations() {
     for (const seed of initialConversationSeeds) {
+      if (this.latest.has(peerKey(seed.peer))) continue;
+      if (this.identity !== self && ![10001, 10002, 20001, 20005].includes(seed.peer.uin)) continue;
       for (const offset of seed.offsets) {
         const message = this.scriptedMessage(seed.peer, this.base - offset);
         if (message) this.emitMessage(message);
@@ -2965,10 +2984,28 @@ export class MockClient extends ChatClient {
   private scriptedMessage(peer: Peer, seq: number): RemoteMessage | undefined {
     const offset = this.base - seq;
     if (offset < 0) return undefined;
-    const entries = scriptedTails.get(peerKey(peer));
+    const source = scriptedTails.get(peerKey(peer));
+    const work = this.identity !== self;
+    const entries = work
+      ? source?.map((item) => ({
+          ...item,
+          senderUin: item.senderUin === self.uin ? this.identity.uin : item.senderUin,
+          segments: item.segments.map((s) =>
+            s.type === 'mention' && s.uin === self.uin
+              ? { ...s, uin: this.identity.uin, name: this.identity.nickname }
+              : s,
+          ),
+        }))
+      : source;
     const entry = entries?.find((candidate) => candidate.offset === offset);
     if (!entry) return undefined;
     const segments: Segment[] = entry.segments.map((segment) => ({ ...segment }));
+    if (work && offset === 0 && peer.scene === 'friend' && peer.uin === 10001) {
+      segments.splice(0, segments.length, { type: 'text', text: '明天的评审改到上午十点，会议室已经订好了。' });
+    }
+    if (work && offset === 0 && peer.scene === 'group' && peer.uin === 20001) {
+      segments.splice(0, segments.length, { type: 'text', text: '新版本的测试记录已经同步到项目文档。' });
+    }
     if (entry.replyOffset !== undefined) {
       const quoted = entries?.find((candidate) => candidate.offset === entry.replyOffset);
       if (quoted) {
@@ -2990,7 +3027,7 @@ export class MockClient extends ChatClient {
     return {
       peer,
       seq,
-      time: showcaseClock(entry.hour, entry.minute, entry.dayOffset),
+      time: showcaseClock(entry.hour, entry.minute, entry.dayOffset) - (work ? 9 * 60 : 0),
       sender: { uin: entry.senderUin, name: this.displayNameFor(peer, entry.senderUin) },
       ...(senderMember ? { senderMember: this.toSenderMember(senderMember) } : {}),
       segments,
@@ -3005,7 +3042,7 @@ export class MockClient extends ChatClient {
       const found = this.groupMembersOf(peer.uin).find((candidate) => candidate.uin === uin);
       if (found) return memberName(found);
     }
-    if (uin === self.uin) return self.nickname;
+    if (uin === this.identity.uin) return this.identity.nickname;
     const friend = this.friendList.find((candidate) => candidate.uin === uin);
     return friend ? friend.remark || friend.nickname : `用户 ${uin}`;
   }
@@ -3130,7 +3167,7 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(200);
     if (peer.scene === 'group') this.reactionUsers.delete(`${peer.uin}:${seq}`);
-    this.ctx.emit('client/recall', { peer, seq, operatorUin: self.uin });
+    this.ctx.emit('client/recall', { peer, seq, operatorUin: this.identity.uin });
   }
 
   async sendNudge(peer: Peer, targetUin: number) {
@@ -3140,10 +3177,10 @@ export class MockClient extends ChatClient {
     const template = mockNudgeTemplates[index] ?? mockNudgeTemplates[0];
     this.ctx.emit('client/nudge', {
       peer,
-      senderUin: self.uin,
+      senderUin: this.identity.uin,
       receiverUin: targetUin,
       senderSelf: true,
-      receiverSelf: targetUin === self.uin,
+      receiverSelf: targetUin === this.identity.uin,
       action: template.action,
       suffix: template.suffix,
       actionImgUrl: template.actionImgUrl,
@@ -3158,18 +3195,18 @@ export class MockClient extends ChatClient {
     const entry = bucket.get(key);
     if (isAdd) {
       if (entry) {
-        if (!entry.uins.includes(self.uin)) entry.uins.push(self.uin);
+        if (!entry.uins.includes(this.identity.uin)) entry.uins.push(this.identity.uin);
       } else {
-        bucket.set(key, { code, type, uins: [self.uin] });
+        bucket.set(key, { code, type, uins: [this.identity.uin] });
       }
     } else if (entry) {
-      entry.uins = entry.uins.filter((uin) => uin !== self.uin);
+      entry.uins = entry.uins.filter((uin) => uin !== this.identity.uin);
       if (entry.uins.length === 0) bucket.delete(key);
     }
     // Simulate the server's asynchronous echo so S4 + S2 deduplication is exercised in mock mode.
     this.later(120, () => {
       if (this.state.kind !== 'online') return;
-      this.ctx.emit('client/group-reaction', { group, seq, userUin: self.uin, code, type, isAdd });
+      this.ctx.emit('client/group-reaction', { group, seq, userUin: this.identity.uin, code, type, isAdd });
     });
   }
 
@@ -3215,18 +3252,18 @@ export class MockClient extends ChatClient {
           map.set(reactionKey('128293', reactionTypeEmoji), {
             code: '128293',
             type: reactionTypeEmoji,
-            uins: [10002, 10003, 10004, self.uin],
+            uins: [10002, 10003, 10004, this.identity.uin],
           });
           map.set(reactionKey('128077', reactionTypeEmoji), {
             code: '128077',
             type: reactionTypeEmoji,
-            uins: [10003, 10004, self.uin],
+            uins: [10003, 10004, this.identity.uin],
           });
         } else if (offset === 6) {
           map.set(reactionKey('10084', reactionTypeEmoji), {
             code: '10084',
             type: reactionTypeEmoji,
-            uins: [10001, 10002, 10004, self.uin],
+            uins: [10001, 10002, 10004, this.identity.uin],
           });
           map.set(reactionKey('128293', reactionTypeEmoji), {
             code: '128293',
@@ -3239,7 +3276,7 @@ export class MockClient extends ChatClient {
           map.set(reactionKey('128077', reactionTypeEmoji), {
             code: '128077',
             type: reactionTypeEmoji,
-            uins: [10001, 10002, 10004, self.uin],
+            uins: [10001, 10002, 10004, this.identity.uin],
           });
           map.set(reactionKey('178', reactionTypeFace), {
             code: '178',
@@ -3261,7 +3298,7 @@ export class MockClient extends ChatClient {
               10003,
               10004,
               10005,
-              self.uin,
+              this.identity.uin,
               10100,
               10101,
               10102,
@@ -3294,7 +3331,7 @@ export class MockClient extends ChatClient {
           map.set(reactionKey('128514', reactionTypeEmoji), {
             code: '128514',
             type: reactionTypeEmoji,
-            uins: [10003, self.uin],
+            uins: [10003, this.identity.uin],
           });
         }
       }
@@ -3312,7 +3349,7 @@ export class MockClient extends ChatClient {
         code: entry.code,
         type: entry.type,
         count: entry.uins.length,
-        isAdded: entry.uins.includes(self.uin),
+        isAdded: entry.uins.includes(this.identity.uin),
         sampleUins: [],
       });
     }
@@ -3425,7 +3462,7 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     await delay(400);
     if (target.fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的文件下载失败');
-    const body = `Cecilia mock file\nfileId: ${target.fileId}\npeer: ${peerKey(target.peer)}\n`;
+    const body = `Primeranieve mock file\nfileId: ${target.fileId}\npeer: ${peerKey(target.peer)}\n`;
     return `data:application/octet-stream;base64,${Buffer.from(body, 'utf-8').toString('base64')}`;
   }
 
@@ -3457,13 +3494,13 @@ export class MockClient extends ChatClient {
     const seq = this.nextSeq(target.peer);
     const selfMember =
       target.peer.scene === 'group'
-        ? this.groupMembersOf(target.peer.uin).find((candidate) => candidate.uin === self.uin)
+        ? this.groupMembersOf(target.peer.uin).find((candidate) => candidate.uin === this.identity.uin)
         : undefined;
     this.emitMessage({
       peer: target.peer,
       seq,
       time: now,
-      sender: { uin: self.uin, name: selfMember ? memberName(selfMember) : self.nickname },
+      sender: { uin: this.identity.uin, name: selfMember ? memberName(selfMember) : this.identity.nickname },
       ...(selfMember ? { senderMember: this.toSenderMember(selfMember) } : {}),
       segments: [
         {
@@ -3489,7 +3526,7 @@ export class MockClient extends ChatClient {
         size: target.size,
         expireTime: 0,
         modifiedTime: now,
-        uploaderUin: self.uin,
+        uploaderUin: this.identity.uin,
         uploadedTime: now,
         downloadCount: 0,
       };
@@ -3581,7 +3618,7 @@ export class MockClient extends ChatClient {
         },
       ];
       const featured: GroupFile[] = [
-        makeFile('/gf-arch-pdf', 'Cecilia 架构设计与协议说明_v2.4.pdf', 4_620_288, 10001, 1800, 0, 18),
+        makeFile('/gf-arch-pdf', 'Primeranieve 架构设计与协议说明_v2.4.pdf', 4_620_288, 10001, 1800, 0, 18),
         makeFile(
           '/gf-roadmap-docx',
           '2026年第四季度产品研发规划与版本排期详细清单（最终修订版）.docx',
@@ -3592,15 +3629,15 @@ export class MockClient extends ChatClient {
           6,
         ),
         makeFile('/gf-bench-xlsx', '性能基准测试数据.xlsx', 518_400, 10002, day + 3600, 0, 11),
-        makeFile('/gf-logs-zip', 'cecilia-logs-20261201.zip', 44_302_336, 10003, 2 * day, 3, 4),
+        makeFile('/gf-logs-zip', 'primeranieve-logs-20261201.zip', 44_302_336, 10003, 2 * day, 3, 4),
         makeFile('/gf-demo-mp4', '交互动效录屏_高帧率.mp4', 134_217_728, 10001, 4 * day, 0, 9),
         makeFile('/gf-sound-flac', '提示音采样_母带.flac', 31_457_280, 10004, 6 * day, 0, 3),
-        makeFile('/gf-code-tsx', 'SegmentView.tsx', 14_820, self.uin, 9 * day, 0, 2),
+        makeFile('/gf-code-tsx', 'SegmentView.tsx', 14_820, this.identity.uin, 9 * day, 0, 2),
         makeFile('/gf-notes-txt', '更新日志.txt', 4_920, 10002, 14 * day, 0, 25),
       ];
       const extensions = ['pdf', 'md', 'xlsx', 'zip', 'png', 'json', 'txt', 'mp4'] as const;
       const topics = ['需求评审记录', '协议抓包样本', '界面切图合集', '构建产物归档', '周会纪要', '故障复盘报告'];
-      const uploaders = [10001, 10002, 10003, 10004, self.uin];
+      const uploaders = [10001, 10002, 10003, 10004, this.identity.uin];
       const generated: GroupFile[] = Array.from({ length: 64 }, (_, index) => {
         const number = String(index + 1).padStart(2, '0');
         const ext = extensions[index % extensions.length] ?? 'txt';
@@ -3631,8 +3668,8 @@ export class MockClient extends ChatClient {
 
     if (folderId === '/releases') {
       const files: GroupFile[] = [
-        makeFile('/gf-dmg-040', 'Cecilia-0.4.0-arm64.dmg', 162_529_280, 10001, 5 * day, 0, 31),
-        makeFile('/gf-dmg-030', 'Cecilia-0.3.0-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
+        makeFile('/gf-dmg-040', 'Primeranieve-0.1.0-mac-arm64.dmg', 162_529_280, 10001, 5 * day, 0, 31),
+        makeFile('/gf-dmg-030', 'Primeranieve-0.1.0-beta.1-mac-arm64.dmg', 158_120_960, 10001, 35 * day, 0, 48),
         makeFile('/gf-checksum-txt', 'SHA256SUMS.txt', 1_240, 10004, 5 * day, 0, 10),
       ];
       return paginate([], [...uploadedHere, ...files]);
@@ -3674,7 +3711,7 @@ export class MockClient extends ChatClient {
         makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 6 * hour, 4 * hour, [
           {
             type: 'text',
-            text: 'HeroUI v3 样式变量和 Tailwind v4 的主题配置整理好了：https://github.com/Wesley-Young/Cecilia',
+            text: 'HeroUI v3 样式变量和 Tailwind v4 的主题配置整理好了：https://github.com/ChunchunOwO/Primeranieve',
           },
         ]),
         makeItem(1, 10002, 'Abel', 10001, '劳伦斯', 3 * day, 2 * day, [
@@ -3697,7 +3734,7 @@ export class MockClient extends ChatClient {
       makeItem(0, 10001, '劳伦斯', 10004, '拉兹', 2 * hour, hour, [
         {
           type: 'text',
-          text: 'Cecilia 架构总览与日常排查清单已更新，新人入群先看这一条：\n1. 协议层源码以 https://github.com/LagrangeDev/acidify 为准\n2. 仓库主地址：https://github.com/Wesley-Young/Cecilia\n3. 本地调试直接跑 pnpm dev:mock，不影响已安装账号 ',
+          text: 'Primeranieve 架构总览与日常排查清单已更新，新人入群先看这一条：\n1. 协议层源码以 https://github.com/LagrangeDev/acidify 为准\n2. 仓库主地址：https://github.com/ChunchunOwO/Primeranieve\n3. 本地调试直接跑 pnpm dev:mock，不影响已安装账号 ',
         },
         { type: 'face', faceId: 66, summary: '[爱心]' },
       ]),
@@ -3720,8 +3757,8 @@ export class MockClient extends ChatClient {
         4,
         10005,
         '一个名字特别特别特别长的群成员，长到要截断',
-        self.uin,
-        self.nickname,
+        this.identity.uin,
+        this.identity.nickname,
         3 * day,
         3 * day - 600,
         [
@@ -3890,7 +3927,7 @@ export class MockClient extends ChatClient {
             {
               type: 'file',
               fileId: '/mock-forward-release-notes',
-              name: 'Cecilia-合并转发文件联调清单.pdf',
+              name: 'Primeranieve-合并转发文件联调清单.pdf',
               size: 1_842_304,
               hash: 'mock-forward-file-hash',
             },
@@ -4088,7 +4125,8 @@ export class MockClient extends ChatClient {
   private receive(peer: Peer, segments: Segment[]) {
     if (this.state.kind !== 'online') return;
     const seq = this.nextSeq(peer);
-    const sender = this.senderOf(peer, seq);
+    const sender =
+      peer.scene === 'friend' ? { uin: peer.uin, name: this.displayNameFor(peer, peer.uin) } : this.senderOf(peer, seq);
     const member =
       peer.scene === 'group' && seq % 3 !== 0
         ? this.groupMembersOf(peer.uin).find((item) => item.uin === sender.uin)
@@ -4124,7 +4162,7 @@ export class MockClient extends ChatClient {
   private senderOf(peer: Peer, seq: number): Sender {
     if (peer.scene === 'friend') {
       // Every fourth message is from this account.
-      if (seq % 4 === 0) return { uin: self.uin, name: self.nickname };
+      if (seq % 4 === 0) return { uin: this.identity.uin, name: this.identity.nickname };
       return { uin: peer.uin, name: '' };
     }
     const member = members[seq % speakers] ?? members[0];

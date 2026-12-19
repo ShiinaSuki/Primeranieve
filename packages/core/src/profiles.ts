@@ -1,6 +1,9 @@
 import type { Logger } from '@fraqjs/kernel';
 
-import type { AccountSettings } from '#core/model/settings.ts';
+import { AppError } from '#core/errors.ts';
+import { profileDatabase } from '#core/model/product.ts';
+import { type AccountSettings, isHostedSigner, signTokenRefPattern } from '#core/model/settings.ts';
+import type { Secrets } from '#core/secrets/service.ts';
 
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -23,18 +26,22 @@ export interface AccountProfile {
 
 /** Snapshot of saved real accounts and which one is active. */
 export interface AccountsState {
+  /** Absent when connected to an older daemon. The setting belongs to that daemon's registry. */
+  mergeConversations?: boolean;
   /** Active profile id (`uin-<qq>`, `'mock'` in mock mode, or `null` when no real account exists yet). */
   activeId: string | null;
-  /** Saved real accounts ordered by most recently used first. Empty in mock mode. */
+  /** Saved accounts ordered by most recently used first. */
   profiles: AccountProfile[];
 }
 
 export interface ProfileRegistry {
+  mergeConversations?: boolean;
   activeId: string | null;
   profiles: AccountProfile[];
 }
 
 export interface AddAccountInput {
+  requestQr?: boolean | undefined;
   uin: number;
   signUrl: string;
   signToken?: string | undefined;
@@ -59,8 +66,9 @@ function sortProfiles(profiles: readonly AccountProfile[]): AccountProfile[] {
  * Reads `cecilia_settings` directly from a profile's SQLite database, used for copying an existing account's sign
  * token on request without exposing it.
  */
-export function readProfileSettings(profileDir: string, logger?: Logger): Partial<AccountSettings> | null {
-  const dbPath = join(profileDir, 'cecilia.db');
+type StoredProfile = Partial<AccountSettings> & { signTokenRef?: string };
+export function readProfileSettings(profileDir: string, logger?: Logger): StoredProfile | null {
+  const dbPath = join(profileDir, profileDatabase);
   let db: DatabaseSync | undefined;
   try {
     db = new DatabaseSync(dbPath);
@@ -79,7 +87,9 @@ export function readProfileSettings(profileDir: string, logger?: Logger): Partia
         // Ignore malformed setting rows.
       }
     }
-    const result: Partial<AccountSettings> = {};
+    const result: StoredProfile = {};
+    if (typeof parsed.signTokenRef === 'string' && signTokenRefPattern.test(parsed.signTokenRef))
+      result.signTokenRef = parsed.signTokenRef;
     if (isValidUin(parsed.uin)) result.uin = parsed.uin;
     if (typeof parsed.signUrl === 'string') result.signUrl = parsed.signUrl;
     if (typeof parsed.signToken === 'string') result.signToken = parsed.signToken;
@@ -123,16 +133,21 @@ function parseRegistry(raw: unknown): ProfileRegistry {
   const sorted = sortProfiles(profiles);
   const rawActive = typeof record.activeId === 'string' ? record.activeId : null;
   const activeId = rawActive && seen.has(rawActive) ? rawActive : (sorted[0]?.id ?? null);
-  return { activeId, profiles: sorted };
+  return { activeId, profiles: sorted, mergeConversations: record.mergeConversations === true };
 }
 
 /** Persists the profile registry atomically under `profilesDir/index.json`. */
-export async function saveRegistry(profilesDir: string, registry: ProfileRegistry): Promise<void> {
+export async function saveRegistry(
+  profilesDir: string,
+  registry: ProfileRegistry,
+  filename = indexFileName,
+): Promise<void> {
   await mkdir(profilesDir, { recursive: true });
-  const finalPath = join(profilesDir, indexFileName);
-  const tmpPath = join(profilesDir, `.${indexFileName}.${randomBytes(6).toString('hex')}.tmp`);
+  const finalPath = join(profilesDir, filename);
+  const tmpPath = join(profilesDir, `.${filename}.${randomBytes(6).toString('hex')}.tmp`);
   const payload: ProfileRegistry = {
     activeId: registry.activeId,
+    mergeConversations: registry.mergeConversations === true,
     profiles: sortProfiles(registry.profiles),
   };
   await writeFile(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
@@ -172,22 +187,52 @@ export class ProfileStore {
   }
 
   static async load(profilesDir: string, mock: boolean, logger: Logger): Promise<ProfileStore> {
-    const registry: ProfileRegistry = mock
-      ? { activeId: 'mock', profiles: [] }
-      : await loadRegistry(profilesDir, logger);
-    return new ProfileStore(profilesDir, mock, registry, logger);
+    if (!mock) return new ProfileStore(profilesDir, false, await loadRegistry(profilesDir, logger), logger);
+    // Never read or write a real registry in the demo, even when sharing an application directory.
+    const registry: ProfileRegistry = {
+      activeId: 'mock',
+      mergeConversations: true,
+      profiles: [
+        { id: 'mock', uin: 10000, nickname: 'Primeranieve', lastUsedAt: 1 },
+        { id: 'mock-work', uin: 90002, nickname: '工作号', lastUsedAt: 0 },
+      ],
+    };
+    try {
+      const saved = JSON.parse(await readFile(join(profilesDir, 'mock-index.json'), 'utf8'));
+      if (saved.activeId === 'mock-work') registry.activeId = 'mock-work';
+      if (typeof saved.mergeConversations === 'boolean') registry.mergeConversations = saved.mergeConversations;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') logger.warn('Could not read mock preferences', error);
+    }
+    return new ProfileStore(profilesDir, true, registry, logger);
   }
 
   get activeId(): string | null {
-    return this.mock ? 'mock' : this.registry.activeId;
+    return this.registry.activeId;
   }
 
   getState(): AccountsState {
-    if (this.mock) return { activeId: 'mock', profiles: [] };
     return {
       activeId: this.registry.activeId,
+      mergeConversations: this.merged,
       profiles: this.registry.profiles.map((profile) => ({ ...profile })),
     };
+  }
+
+  get merged(): boolean {
+    return this.registry.mergeConversations === true;
+  }
+
+  async setMerged(merged: boolean) {
+    if (this.merged === merged) return;
+    const previous = this.merged;
+    this.registry.mergeConversations = merged;
+    try {
+      await this.persist();
+    } catch (error) {
+      this.registry.mergeConversations = previous;
+      throw error;
+    }
   }
 
   has(id: string): boolean {
@@ -203,9 +248,6 @@ export class ProfileStore {
   }
 
   resolveActiveTarget(): { profileId: string | null; profileDir: string | null } {
-    if (this.mock) {
-      return { profileId: 'mock', profileDir: join(this.profilesDir, 'mock') };
-    }
     if (!this.registry.activeId) {
       return { profileId: null, profileDir: null };
     }
@@ -213,17 +255,25 @@ export class ProfileStore {
   }
 
   /** Builds seed settings for a newly added account, optionally reusing a matching profile's saved sign token. */
-  resolveInitialSettings(input: AddAccountInput): AccountSettings {
+  async resolveInitialSettings(
+    input: AddAccountInput,
+    secretsFor: (dir: string) => Pick<Secrets, 'get'>,
+  ): Promise<AccountSettings> {
     let signToken = input.signToken ?? '';
     if (!signToken && input.copySignTokenFrom) {
       const copySource = this.find(input.copySignTokenFrom);
       if (copySource) {
         const sourceSettings = readProfileSettings(this.profileDirOf(copySource.id), this.logger);
-        if (sourceSettings && sourceSettings.signUrl === input.signUrl && sourceSettings.signToken) {
-          signToken = sourceSettings.signToken;
+        if (sourceSettings && sourceSettings.signUrl === input.signUrl) {
+          const ref = sourceSettings.signTokenRef;
+          signToken = ref
+            ? ((await secretsFor(this.profileDirOf(copySource.id)).get(ref)) ?? '')
+            : (sourceSettings.signToken ?? '');
         }
       }
     }
+    if (isHostedSigner(input.signUrl) && !signToken)
+      throw new AppError('bad_request', '请填写已绑定此 QQ 号的授权 Token');
     return {
       uin: input.uin,
       signUrl: input.signUrl,
@@ -236,6 +286,7 @@ export class ProfileStore {
     const id = profileIdOf(uin);
     const entry: AccountProfile = { id, uin, nickname: '', lastUsedAt: Date.now() };
     this.registry = {
+      ...this.registry,
       activeId: id,
       profiles: [entry, ...this.registry.profiles],
     };
@@ -247,7 +298,7 @@ export class ProfileStore {
     const updated = sortProfiles(
       this.registry.profiles.map((profile) => (profile.id === id ? { ...profile, lastUsedAt: Date.now() } : profile)),
     );
-    this.registry = { activeId: id, profiles: updated };
+    this.registry = { ...this.registry, activeId: id, profiles: updated };
     await this.persist();
   }
 
@@ -255,7 +306,7 @@ export class ProfileStore {
     const wasActive = this.registry.activeId === id;
     const remaining = this.registry.profiles.filter((profile) => profile.id !== id);
     const nextActiveId = wasActive ? (remaining[0]?.id ?? null) : this.registry.activeId;
-    this.registry = { activeId: nextActiveId, profiles: remaining };
+    this.registry = { ...this.registry, activeId: nextActiveId, profiles: remaining };
     await this.persist();
     await rm(this.profileDirOf(id), { recursive: true, force: true });
     return { wasActive };
@@ -283,12 +334,14 @@ export class ProfileStore {
   }
 
   private persist(): Promise<void> {
-    if (this.mock) return Promise.resolve();
     const snapshot: ProfileRegistry = {
+      mergeConversations: this.merged,
       activeId: this.registry.activeId,
       profiles: this.registry.profiles.map((profile) => ({ ...profile })),
     };
-    this.writeQueue = this.writeQueue.catch(() => undefined).then(() => saveRegistry(this.profilesDir, snapshot));
+    this.writeQueue = this.writeQueue
+      .catch(() => undefined)
+      .then(() => saveRegistry(this.profilesDir, snapshot, this.mock ? 'mock-index.json' : indexFileName));
     return this.writeQueue;
   }
 }

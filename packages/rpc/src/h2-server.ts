@@ -37,7 +37,7 @@ const streamKeepaliveMs = 25_000;
 
 export interface H2CoreServerOptions<TContext> {
   /** Resolves the currently active CoreRouter (may change across account switches, or be null when unconfigured). */
-  getTarget: () => { router: AnyRouter; updates?: UpdatesBuffer | undefined } | null;
+  getTarget: () => { profileId?: string | null; router: AnyRouter; updates?: UpdatesBuffer | undefined } | null;
   createContext: () => TContext;
   /** Optional bearer token required on every request (`Authorization: Bearer <token>`). */
   authToken?: string | undefined;
@@ -196,6 +196,13 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
         sendJson(stream, 400, { error: 'Invalid RPC call payload' });
         return;
       }
+      if (
+        (decoded.profileId !== undefined && decoded.profileId !== target.profileId) ||
+        options.getTarget()?.router !== target.router
+      ) {
+        sendJson(stream, 409, { error: 'Account changed during request' }, metaHeaders);
+        return;
+      }
       request = { type: decoded.type, path: decoded.path, input: decoded.input };
     } catch (error) {
       if (error instanceof BodyTooLargeError) {
@@ -254,6 +261,13 @@ export function createH2CoreHandler<TContext>(options: H2CoreServerOptions<TCont
       const decoded = decodeCbor(body) as Partial<H2SubscribeRequest> | null;
       if (!decoded || typeof decoded !== 'object' || typeof decoded.path !== 'string' || !decoded.path) {
         sendJson(stream, 400, { error: 'Invalid subscription payload' });
+        return;
+      }
+      if (
+        (decoded.profileId !== undefined && decoded.profileId !== target.profileId) ||
+        options.getTarget()?.router !== target.router
+      ) {
+        sendJson(stream, 409, { error: 'Account changed during request' }, metaHeaders);
         return;
       }
       request = { path: decoded.path, input: decoded.input, resume: decoded.resume };

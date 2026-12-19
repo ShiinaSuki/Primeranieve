@@ -7,7 +7,7 @@ import { copyFile, type FileHandle, mkdir, open, readdir, rename, rm, stat, utim
 import { basename, extname, join } from 'node:path';
 
 const videoUrlPrefix = '/video';
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 const progressIntervalMs = 80;
 /** Idle timeout waiting for response headers or the next incoming stream chunk, in ms. */
 const fetchTimeoutMs = 30_000;

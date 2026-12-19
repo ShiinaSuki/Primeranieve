@@ -263,7 +263,7 @@ function isBackendMode(value: unknown): value is BackendMode {
   return value === 'local' || value === 'remote';
 }
 
-/** Validates and normalizes a remote Cecilia HTTP/2 daemon URL (`http://` or `https://`). */
+/** Validates and normalizes a remote Primeranieve HTTP/2 daemon URL (`http://` or `https://`). */
 export function normalizeRemoteUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -414,7 +414,7 @@ export interface ShellPrefsOptions {
   defaultAllowPrerelease?: boolean;
 }
 
-/** Persists shell preferences in a JSON file under Cecilia's data directory. */
+/** Persists shell preferences in a JSON file under Primeranieve's data directory. */
 export class ShellPrefsStore {
   static readonly token = serviceToken<ShellPrefsStore>('cecilia/ShellPrefsStore');
   private readonly file: string;

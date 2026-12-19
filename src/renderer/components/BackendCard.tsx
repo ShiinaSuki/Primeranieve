@@ -75,7 +75,7 @@ interface Props {
   onApplied?: () => void;
 }
 
-/** Lets the user switch live between the colocated local account process and a remote HTTP/2 Cecilia daemon. */
+/** Lets the user switch live between the colocated local account process and a remote HTTP/2 Primeranieve daemon. */
 export default function BackendCard({
   defaultSelectRemote = false,
   hideModeToggle = false,
@@ -278,7 +278,7 @@ export default function BackendCard({
             <Input
               ref={urlInputRef}
               className="font-mono"
-              placeholder="https://cecilia.example.com:4422"
+              placeholder="https://primeranieve.example.com:4422"
               spellCheck={false}
             />
             <FieldError>{urlError}</FieldError>
@@ -385,7 +385,7 @@ export default function BackendCard({
   );
 }
 
-/** Modal dialog for configuring or editing the remote HTTP/2 Cecilia daemon without leaving the current screen. */
+/** Modal dialog for configuring or editing the remote HTTP/2 Primeranieve daemon without leaving the current screen. */
 export function RemoteBackendDialog({
   isOpen,
   onClose,

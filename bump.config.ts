@@ -18,7 +18,9 @@ export default defineConfig({
     const nextTag = `v${operation.state.newVersion}`;
     const changelogPath = path.resolve(cwd, 'CHANGELOG.md');
 
-    await runGitCliff({ tag: nextTag, output: 'CHANGELOG.md' }, { cwd, stdio: 'inherit' });
+    // Exclude the history inherited from Cecilia v0.22.0, archived in docs/Cecilia-CHANGELOG.md.
+    const range = '9ad191e1871b2b1b5b6b76efbe8069078deafc9c..HEAD';
+    await runGitCliff(['--tag', nextTag, '--output', 'CHANGELOG.md', range], { cwd, stdio: 'inherit' });
 
     if (operation.options.commit) {
       execFileSync('git', ['add', 'CHANGELOG.md'], {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
+import { useLayoutEffect } from 'react';
 
 import { queryClient, shell } from '@/lib/rpc';
 
@@ -17,6 +18,12 @@ export default function WindowControls() {
   const minimize = useMutation(shell.window.minimize.mutationOptions());
   const toggleMaximize = useMutation(shell.window.toggleMaximize.mutationOptions());
   const close = useMutation(shell.window.close.mutationOptions());
+  const roundClient = state.data?.roundClient ?? false;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('rounded-window', roundClient);
+    return () => root.classList.remove('rounded-window');
+  }, [roundClient]);
   const maximized = state.data?.maximized ?? false;
   const maximizeLabel = maximized ? '还原' : '最大化';
 

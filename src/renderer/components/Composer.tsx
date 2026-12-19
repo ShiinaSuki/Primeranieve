@@ -67,6 +67,7 @@ import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDia
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
+import type { ComposerDraft, ComposerDraftPart, LocalPart } from '@/lib/drafts';
 import { getActiveChatSession } from '@/lib/extensions/chat-session';
 import { setActiveComposerController } from '@/lib/extensions/composer-controller';
 import {
@@ -196,22 +197,7 @@ async function toPastedImage(file: File, subType?: ImageSubType): Promise<Pasted
   return { file, format, width, height, ...(subType ? { subType } : {}) };
 }
 
-type LocalPart =
-  | { type: 'text'; text: string }
-  | { type: 'mention'; uin: number | null; name: string }
-  | { type: 'face'; faceId: number; summary: string }
-  | { type: 'image'; image: PastedImage };
-
-/** One editable piece of a composer draft that can be restored back into the editor. */
-export type ComposerDraftPart =
-  | LocalPart
-  | { type: 'remote-image'; fileId?: string; src?: string; summary: string; subType?: ImageSubType };
-
-/** Snapshot of an unsent or recently sent message kept in memory so it can be restored into the composer. */
-export interface ComposerDraft {
-  parts: ComposerDraftPart[];
-  replyTo?: ChatMessage;
-}
+export type { ComposerDraft, ComposerDraftPart } from '@/lib/drafts';
 
 function draftPartText(part: ComposerDraftPart): string {
   switch (part.type) {
@@ -464,8 +450,8 @@ interface Props {
   replyTo: ChatMessage | undefined;
   /** Unsent draft restored when returning to this conversation. */
   initialDraft?: ComposerDraft;
-  /** Persists the current draft in memory when leaving the conversation or clears it on send. */
-  onDraftChange?: (draft: ComposerDraft | undefined) => void;
+  /** Saves the current draft while editing and clears it on send. */
+  onDraftChange?: (draft: ComposerDraft | undefined, expected?: ComposerDraft) => void;
   onCancelReply: () => void;
   onSend?: () => void;
   /** Records a sent message (or null when non-editable, like a super face) into the conversation's recent-sent cache. */
@@ -1057,18 +1043,53 @@ function Editor({
       setPasteError((current) => (current === pendingSendMessage ? undefined : current));
     }
   }, [hasPendingImages]);
-  // Restore any saved draft on mount, and snapshot the latest draft when leaving this conversation.
+  // Restore once per conversation. Persist content changes but skip selection-only updates.
+  const scheduleDraft = useRef<(() => void) | undefined>(undefined);
+  const draftRevision = useRef(0);
   useEffect(() => {
-    const draftToRestore = draftRef.current;
-    if (draftToRestore && draftToRestore.parts.length > 0) {
-      populateEditor(draftToRestore, { clearHistory: true });
-    }
-    return () => {
+    const saved = draftRef.current;
+    if (saved?.parts.length) populateEditor(saved, { clearHistory: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
       const current = readDraft(editor, replyToRef.current);
       draftRef.current = current;
       onDraftChangeRef.current?.(current);
     };
+    const schedule = () => {
+      if (!timer) timer = setTimeout(flush, 180);
+    };
+    scheduleDraft.current = schedule;
+    const unregister = editor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
+      if (dirtyElements.size || dirtyLeaves.size) {
+        draftRevision.current++;
+        schedule();
+      }
+    });
+    const flushPending = () => {
+      if (timer) flush();
+    };
+    window.addEventListener('blur', flushPending);
+    window.addEventListener('pagehide', flushPending);
+    document.addEventListener('visibilitychange', flushPending);
+    return () => {
+      unregister();
+      scheduleDraft.current = undefined;
+      window.removeEventListener('blur', flushPending);
+      window.removeEventListener('pagehide', flushPending);
+      document.removeEventListener('visibilitychange', flushPending);
+      flush();
+    };
   }, [editor, populateEditor]);
+  useEffect(() => {
+    if (
+      replyTo !== draftRef.current?.replyTo ||
+      hasPendingImages ||
+      draftRef.current?.parts.some((p) => p.type === 'remote-image')
+    )
+      scheduleDraft.current?.();
+  }, [replyTo, hasPendingImages]);
   // The pictures are kept for as long as this conversation stays open.
   useEffect(() => {
     unmounted.current = false;
@@ -1140,69 +1161,84 @@ function Editor({
     wasUploadingRef.current = active;
   }, [editor, uploadingFile]);
 
+  const submitting = useRef(false);
   const submit = async () => {
-    if (disabled || !hasContent) return;
+    if (disabled || !hasContent || submitting.current) return;
     if (store.hasLoading()) {
       setPasteError(pendingSendMessage);
       return;
     }
     const parts = readContent(editor);
+    if (!parts.length) return;
     const quoted = replyTo;
     const reply = quoted?.seq;
-    // Undo does not bring a sent message back. Move any active selection into the new paragraph so clearing the root
-    // does not leave it anchored on the root node (where `insertNodes` would wrap pasted/inserted content in a second
-    // paragraph before this empty one).
-    editor.update(
-      () => {
-        const root = $getRoot();
-        const selection = $getSelection();
-        const paragraph = $createParagraphNode();
-        root.clear().append(paragraph);
-        if (selection !== null) paragraph.select();
-      },
-      {
-        discrete: true,
-        onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
-      },
-    );
-    replyToRef.current = undefined;
-    onCancelReply();
-    onDraftChangeRef.current?.(undefined);
+    const revision = draftRevision.current;
+    submitting.current = true;
     setPasteError(undefined);
-    const rawContent: Content = await Promise.all(
-      parts.map(async (part) => {
-        if (part.type === 'face') return { type: 'face' as const, faceId: part.faceId };
-        if (part.type !== 'image') return part;
-        const { image } = part;
-        const data = new Uint8Array(await image.file.arrayBuffer());
-        return {
-          type: 'image' as const,
-          data,
-          format: image.format,
-          width: image.width,
-          height: image.height,
-          ...(image.subType ? { subType: image.subType } : {}),
-        };
-      }),
-    );
-    const pipeline = await runBeforeSend({ peer, source: 'composer', content: rawContent, reply });
-    if (pipeline.cancelled) {
-      if (pipeline.reason) toast.danger(pipeline.reason);
-      return;
-    }
-    const content = pipeline.content;
-    const syncedParts = syncDraftTextParts(parts, content);
-    const draft: ComposerDraft = quoted ? { parts: syncedParts, replyTo: quoted } : { parts: syncedParts };
-    send.mutate(
-      { peer, content, reply },
-      {
-        onSuccess: (message) => {
-          onRecordSent?.(message.id, draft);
-          runAfterSend({ peer, source: 'composer', content, reply, message });
+    try {
+      const rawContent: Content = await Promise.all(
+        parts.map(async (part) => {
+          if (part.type === 'face') return { type: 'face' as const, faceId: part.faceId };
+          if (part.type !== 'image') return part;
+          const { image } = part;
+          const data = new Uint8Array(await image.file.arrayBuffer());
+          return {
+            type: 'image' as const,
+            data,
+            format: image.format,
+            width: image.width,
+            height: image.height,
+            ...(image.subType ? { subType: image.subType } : {}),
+          };
+        }),
+      );
+      const pipeline = await runBeforeSend({ peer, source: 'composer', content: rawContent, reply });
+      if (pipeline.cancelled) {
+        if (pipeline.reason) toast.danger(pipeline.reason);
+        return;
+      }
+      const content = pipeline.content;
+      const syncedParts = syncDraftTextParts(parts, content);
+      const draft: ComposerDraft = quoted ? { parts: syncedParts, replyTo: quoted } : { parts: syncedParts };
+
+      // Do not submit a stale snapshot after a slow image read or extension hook.
+      if (unmounted.current || revision !== draftRevision.current || replyToRef.current !== quoted) return;
+      const message = await send.mutateAsync({ peer, content, reply });
+      runAfterSend({ peer, source: 'composer', content, reply, message });
+      if (unmounted.current) {
+        // The old editor flushed on unmount. Leave any draft created since then untouched.
+        if (revision === draftRevision.current && draftRef.current)
+          onDraftChangeRef.current?.(undefined, draftRef.current);
+        return;
+      }
+      onRecordSent?.(message.id, draft);
+      onSend?.();
+      if (revision !== draftRevision.current || replyToRef.current !== quoted) return;
+      // Undo does not bring a sent message back. Move any active selection into the new paragraph so clearing the root
+      // does not leave it anchored on the root node (where `insertNodes` would wrap pasted/inserted content in a second
+      // paragraph before this empty one).
+      editor.update(
+        () => {
+          const root = $getRoot();
+          const selection = $getSelection();
+          const paragraph = $createParagraphNode();
+          root.clear().append(paragraph);
+          if (selection !== null) paragraph.select();
         },
-      },
-    );
-    onSend?.();
+        {
+          discrete: true,
+          onUpdate: () => editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined),
+        },
+      );
+      replyToRef.current = undefined;
+      onCancelReply();
+      onDraftChangeRef.current?.(undefined);
+      setPasteError(undefined);
+    } catch (error) {
+      if (!unmounted.current) setPasteError(errorMessage(error));
+    } finally {
+      submitting.current = false;
+    }
   };
 
   /** Sends segments immediately from a toolbar button or extension without touching the current draft text. */
@@ -1689,7 +1725,7 @@ function Editor({
             <div className="flex max-h-[min(40vh,16rem)] min-h-0 flex-1 flex-col overflow-y-auto">
               <div
                 title={disabled ? disabledTooltip : undefined}
-                className="relative flex flex-1 flex-col motion-safe:animate-fade-in"
+                className="relative grid flex-1 motion-safe:animate-fade-in"
                 onContextMenu={(event) => {
                   if (disabled || probeComposerMenuItems.length === 0) return;
                   event.preventDefault();

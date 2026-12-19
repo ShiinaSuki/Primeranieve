@@ -4,7 +4,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
-const readyPrefix = 'CECILIA_SERVER_READY ';
+const readyPrefix = 'PRIMERANIEVE_SERVER_READY ';
 const startTimeoutMs = 15_000;
 const stopTimeoutMs = 5_000;
 
@@ -39,14 +39,14 @@ export async function spawnDevRemoteServer(
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
-      CECILIA_SERVER_HOST: '127.0.0.1',
-      CECILIA_SERVER_PORT: '0',
-      CECILIA_SERVER_TOKEN: token,
-      CECILIA_DATA_DIR: options.dataDir,
-      CECILIA_LOGS_DIR: options.logsDir,
-      CECILIA_MOCK: options.mock ? '1' : '0',
-      CECILIA_MOCK_QUIET: options.mockQuiet ? '1' : '0',
-      CECILIA_SERVER_PRINT_READY: '1',
+      PRIMERANIEVE_SERVER_HOST: '127.0.0.1',
+      PRIMERANIEVE_SERVER_PORT: '0',
+      PRIMERANIEVE_SERVER_TOKEN: token,
+      PRIMERANIEVE_DATA_DIR: options.dataDir,
+      PRIMERANIEVE_LOGS_DIR: options.logsDir,
+      PRIMERANIEVE_MOCK: options.mock ? '1' : '0',
+      PRIMERANIEVE_MOCK_QUIET: options.mockQuiet ? '1' : '0',
+      PRIMERANIEVE_SERVER_PRINT_READY: '1',
     },
   });
 

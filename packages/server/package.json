@@ -1,12 +1,12 @@
 {
   "name": "@acidify/cecilia-server",
-  "version": "0.22.0",
-  "description": "Standalone headless HTTP/2 daemon for Cecilia",
+  "version": "0.3.0",
+  "description": "Standalone headless HTTP/2 daemon for Primeranieve",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
   "bin": {
-    "cecilia-server": "./dist/index.mjs"
+    "primeranieve-server": "./dist/index.mjs"
   },
   "exports": {
     ".": {

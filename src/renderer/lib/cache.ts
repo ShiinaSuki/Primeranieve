@@ -1,3 +1,4 @@
+import { type SessionEvent, updateSessions } from '@acidify/cecilia-core/model/account-sessions';
 import type { Conversation } from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, compareMessages, noticeSegment } from '@acidify/cecilia-core/model/message';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
@@ -15,6 +16,13 @@ import { clearVideoCache } from './video-cache.ts';
 import { clearVoiceCache } from './voice-player.ts';
 
 // Every change pushed by the account process lands in the query cache here, so screens only read queries.
+
+export function applySessionEvent(event: SessionEvent) {
+  queryClient.setQueryData(shell.accounts.sessions.queryKey(), (prev) => ({
+    kind: 'snapshot' as const,
+    sessions: updateSessions(prev?.kind === 'snapshot' ? prev.sessions : [], event),
+  }));
+}
 
 export const historyInput = (peer: Peer) => ({ peer: { scene: peer.scene, uin: peer.uin } });
 export const historyAroundInput = (peer: Peer, seq: number) => ({ peer: { scene: peer.scene, uin: peer.uin }, seq });
@@ -253,6 +261,11 @@ function applyMessage(message: ChatMessage) {
   }
 }
 
+export function invalidateInbox() {
+  void queryClient.invalidateQueries({ queryKey: core.conversations.inboxSummary.queryKey() });
+  void queryClient.invalidateQueries({ queryKey: core.conversations.inbox.pathKey() });
+}
+
 function applyMessageDeleted(peer: Peer, id: number) {
   watchedForwards.delete(id);
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
@@ -362,6 +375,10 @@ export function applyUpdate(update: ChatUpdate) {
       if (update.state.kind !== 'offline') clearPendingConversations();
       // Coming online may bring conversations and history the store did not have.
       if (update.state.kind === 'online') {
+        void queryClient.invalidateQueries({
+          queryKey: chatImageKey,
+          predicate: (query) => query.state.status === 'error',
+        });
         void queryClient.invalidateQueries({ queryKey: core.conversations.list.queryKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.friends.pathKey() });
         void queryClient.invalidateQueries({ queryKey: core.contacts.friend.pathKey() });
@@ -387,9 +404,13 @@ export function applyUpdate(update: ChatUpdate) {
       applyConversationDeleted(update.peer);
       emitDomainEvent('conversation:deleted', { peer: update.peer });
       break;
+    case 'inbox':
+      invalidateInbox();
+      break;
     case 'message':
       applyMessage(update.message);
       if (update.message.status === 'recalled') {
+        invalidateInbox();
         emitDomainEvent('message:recalled', { peer: update.message.peer, message: update.message });
       } else if (update.message.outgoing && update.message.status === 'sent') {
         emitDomainEvent('message:sent', { peer: update.message.peer, message: update.message });
@@ -417,6 +438,7 @@ export function applyUpdate(update: ChatUpdate) {
     }
     case 'message-deleted':
       applyMessageDeleted(update.peer, update.id);
+      invalidateInbox();
       break;
     case 'reactions':
       applyReactions(update.peer, update.seq, update.reactions, update.invalidateUsers);

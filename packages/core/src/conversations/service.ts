@@ -13,6 +13,7 @@ import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/messa
 import { type Peer, peerKey, type Scene } from '#core/model/peer.ts';
 import { formatNoticeText, summarize } from '#core/model/segment.ts';
 import type { SyncFriendSession, SyncGroupNode } from '#core/model/sync.ts';
+import { detectMentions, MessageInbox } from './inbox.ts';
 import { type ConversationRow, toConversation } from './schema.ts';
 
 /** Coalescing cooldown between consecutive `SsoReadedReport` RPCs for the same conversation, in ms. */
@@ -62,26 +63,6 @@ function preview(message: ChatMessage): string {
   return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
 }
 
-function detectMentions(
-  message: ChatMessage,
-  selfUin: number | undefined,
-): { atMe: boolean; replyMe: boolean; atAll: boolean } {
-  if (message.peer.scene !== 'group') return { atMe: false, replyMe: false, atAll: false };
-  let atMe = false;
-  let replyMe = false;
-  let atAll = false;
-  for (const segment of message.segments) {
-    if (segment.type === 'mention') {
-      if (segment.uin === null) atAll = true;
-      else if (selfUin !== undefined && segment.uin === selfUin) atMe = true;
-    } else if (segment.type === 'reply') {
-      if (selfUin !== undefined && segment.senderUin === selfUin) replyMe = true;
-    }
-    if (atMe && replyMe && atAll) break;
-  }
-  return { atMe, replyMe, atAll };
-}
-
 function maxSeq(messages: readonly ChatMessage[]): number {
   let max = 0;
   for (const message of messages) {
@@ -93,6 +74,7 @@ function maxSeq(messages: readonly ChatMessage[]): number {
 /** The conversation list: one row per peer, updated from the messages the store saves. */
 export class ConversationService {
   static readonly token = serviceToken<ConversationService>('cecilia/ConversationService');
+  readonly inbox: MessageInbox;
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
   private readonly client: ChatClient;
@@ -103,6 +85,7 @@ export class ConversationService {
   private disposed = false;
 
   constructor(ctx: ChatContext, kysely: KyselyService, client: ChatClient, contacts: ContactService) {
+    this.inbox = new MessageInbox(ctx, kysely, contacts);
     this.ctx = ctx;
     this.kysely = kysely;
     this.client = client;
@@ -342,6 +325,7 @@ export class ConversationService {
         return;
       }
       if (counts && message.seq !== null) {
+        await this.inbox.capture([message], this.client.self?.uin);
         const mention: AlertMentionKind | undefined = atMe
           ? 'at-me'
           : replyMe
@@ -977,6 +961,7 @@ export class ConversationService {
       );
 
       let unread: number;
+      if (shielded === 0 && !node.allMsgExpired) await this.inbox.capture(incomingAfterRead, this.client.self?.uin);
       if (rawGap === 0 || node.allMsgExpired || shielded === 1) {
         unread = 0;
       } else if (batchMessages.length > 0 && (batchMessages[0]?.seq ?? nextLastSeq) <= readSeq + 1) {
@@ -1201,6 +1186,7 @@ export class ConversationService {
             message.status === 'sent' &&
             (effectiveReadSeq > 0 ? message.seq > effectiveReadSeq : message.time > effectiveReadTime),
         );
+        await this.inbox.capture(incomingAfterRead, this.client.self?.uin);
         if (session.isComplete && batchMessages.length > 0) {
           unread = incomingAfterRead.length;
         } else if (existing && existing.last_seq > 0 && existing.last_seq >= effectiveReadSeq) {

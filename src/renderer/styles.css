@@ -249,7 +249,7 @@
 }
 
 /*
- * Cecilia's palette on top of HeroUI's: a vivid accent carries the conversation (the selection, unread counts, your
+ * Primeranieve's palette on top of HeroUI's: a vivid accent carries the conversation (the selection, unread counts, your
  * own bubbles' tint); everything else stays quiet so it stands out.
  *
  * The accent, message font size, interface font, HDR limit and any background tint come from `/appearance.css`, which
@@ -275,8 +275,8 @@
   --bubble-line: 1.6;
   --bubble-gap: 0.357em;
   --bubble-inset: 6px;
-  --bubble-radius: 14px;
-  --bubble-tail-radius: 4px;
+  --bubble-radius: 16px;
+  --bubble-tail-radius: 6px;
   --bubble-min-w: 2.857em;
   /* Bubble column: about 41 characters wide at any message size (36rem at the default 14px). */
   --bubble-max-w: min(70%, calc(var(--message-font-size) * 41));
@@ -491,6 +491,18 @@ body {
   @apply bg-background text-foreground font-sans antialiased;
   overflow: hidden;
   user-select: none;
+}
+
+/* Keep the backdrop clear outside the client, including the corners of portaled overlays. */
+html.rounded-window,
+html.rounded-window body {
+  background: transparent;
+}
+html.rounded-window body {
+  clip-path: inset(0 round 11px);
+}
+html.rounded-window #root {
+  background-color: var(--background);
 }
 
 /* Message text is the one thing people copy. */
@@ -851,7 +863,7 @@ body {
 
 .popover[data-entering="true"],
 .dropdown__popover[data-entering="true"] {
-  animation: cecilia-popover-in 200ms var(--motion-spring-gentle);
+  animation: cecilia-popover-in 125ms var(--motion-snappy);
 }
 
 .popover[data-entering="true"][data-placement="top"],
@@ -878,7 +890,7 @@ body {
 .popover[data-exiting="true"][data-placement],
 .dropdown__popover[data-exiting="true"],
 .dropdown__popover[data-exiting="true"][data-placement] {
-  animation: cecilia-popover-out 115ms var(--motion-exit);
+  animation: cecilia-popover-out 90ms var(--motion-exit);
 }
 
 .tabs__indicator {
@@ -995,5 +1007,138 @@ body {
   .modal__container.viewer-zoom[data-entering="true"],
   .modal__container.viewer-zoom[data-exiting="true"] {
     animation: none;
+  }
+}
+
+/* A compact vertical navigation rail leaves each sidebar's whole height available for its list. */
+.workspace-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 4.25rem;
+  min-height: 0;
+  border-right: 1px solid var(--separator);
+  --workspace-rail-bg: color-mix(in oklab, var(--accent) 4%, var(--sidebar));
+  background: var(--workspace-rail-bg);
+}
+.workspace-sidebar {
+  width: clamp(15.25rem, 26vw, 20rem);
+}
+.workspace-sidebar[data-collapsed="true"] {
+  display: none;
+}
+.workspace-nav-item {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  width: 3.25rem;
+  height: 3.5rem;
+  flex-shrink: 0;
+  gap: 0.375rem;
+  border-radius: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+  outline: none;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease;
+}
+.workspace-nav-item:hover,
+.workspace-nav-item[data-open="true"] {
+  background: var(--default-hover);
+  color: var(--foreground);
+}
+.workspace-nav-item[aria-selected="true"] {
+  color: color-mix(in oklab, var(--accent) 74%, var(--foreground));
+  background: transparent;
+}
+.workspace-nav-item[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc((3.25rem - 4.25rem) / 2 + 1px);
+  inset-block: calc(50% - 0.875rem);
+  width: 3px;
+  background: var(--accent);
+  border-radius: 0 1rem 1rem 0;
+}
+.workspace-nav-item[aria-selected="true"] svg {
+  stroke-width: 2.25;
+  fill: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+.workspace-nav-item[aria-selected="true"]:hover {
+  background: color-mix(in oklab, var(--accent) 6%, transparent);
+}
+
+.workspace-badge {
+  box-shadow: 0 0 0 2px var(--workspace-rail-bg);
+}
+.workspace-row-selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--sidebar));
+  color: var(--foreground);
+}
+.workspace-row-selected:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--sidebar));
+}
+.workspace-nav-item:focus-visible,
+.workspace-field:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.workspace-nav-caption {
+  display: block;
+  max-width: 100%;
+  line-height: 1.25;
+  font-weight: 500;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-nav-item[aria-selected="true"] .workspace-nav-caption {
+  font-weight: 650;
+}
+.workspace-field {
+  color: var(--foreground);
+  border: 1px solid var(--separator);
+  border-radius: 0.625rem;
+  background-color: var(--surface);
+  padding: 0.25rem 0.5rem;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.workspace-home {
+  background:
+    radial-gradient(ellipse at 70% 105%, color-mix(in oklab, var(--accent) 7%, transparent), transparent 72%),
+    var(--background);
+}
+@media (max-width: 900px) {
+  .workspace-rail {
+    width: 3.5rem;
+  }
+  .workspace-nav-item[aria-selected="true"]::before {
+    inset-inline-start: -0.25rem;
+  }
+  .workspace-nav-item {
+    width: 2.875rem;
+  }
+  .workspace-sidebar {
+    width: 14rem;
+  }
+}
+@media (max-height: 580px) {
+  .workspace-nav-item {
+    height: 3rem;
+    gap: 0.25rem;
+  }
+  .workspace-nav-caption {
+    font-size: 0.625rem;
+  }
+}
+@media (max-width: 820px) {
+  .workspace-sidebar {
+    width: 13.5rem;
   }
 }

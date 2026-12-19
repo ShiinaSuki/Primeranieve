@@ -3,6 +3,9 @@ import type { Sender } from '@acidify/cecilia-plugin-sdk/model';
 import { foldTraditionalChinese } from './cjk-fold.ts';
 import type { Peer } from './peer.ts';
 
+export const searchKinds = ['image', 'file', 'link', 'video', 'record'] as const;
+export type SearchKind = (typeof searchKinds)[number];
+
 /** Cursor for keyset pagination over reverse-chronological search hits (`time DESC, id DESC`). */
 export interface MessageSearchCursor {
   time: number;
@@ -18,6 +21,10 @@ export interface MessageSearchHit {
   time: number;
   sender: Sender;
   outgoing: boolean;
+  /** Category of the matching media, if any. */
+  kind?: SearchKind;
+  /** The first matching image in a message, for local previews. */
+  imageId?: string;
   /** Extracted plain searchable text from the message's segments. */
   text: string;
 }

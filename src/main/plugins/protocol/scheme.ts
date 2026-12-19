@@ -1,8 +1,9 @@
+import { productSlug } from '@acidify/cecilia-core/model/product';
 import { protocol } from 'electron';
 
 /** The renderer and the RPC endpoint are both served from this privileged origin. */
 export const appScheme = 'app';
-export const appHost = 'cecilia';
+export const appHost = productSlug;
 export const appOrigin = `${appScheme}://${appHost}`;
 export const rpcEndpoint = '/api/trpc';
 export const facesPrefix = '/faces/';

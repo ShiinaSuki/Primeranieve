@@ -14,7 +14,7 @@ const maxConcurrentDownloads = 6;
 const maxCachedItems = 1000;
 /** Avoids touching disk mtime on every cache hit while keeping LRU order roughly accurate. */
 const touchIntervalMs = 60_000;
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 const cachedImageFile = new RegExp(`^([0-9a-f]{24})\\.(${imageFormats.join('|')})$`);
 
 /** Whether a filename inside `profiles/<id>/custom-faces/` is a cached sticker image (never `index.json`). */

@@ -55,7 +55,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   if (message.config.profileDir) mkdirSync(message.config.profileDir, { recursive: true });
   const installClient = message.config.mock
     ? await import('@acidify/cecilia-core/mock').then(({ MockPlugin }) => (ctx: ChatContext) => {
-        ctx.install(MockPlugin, { quiet: message.config.mockQuiet });
+        ctx.install(MockPlugin, { quiet: message.config.mockQuiet, profileId: message.config.profileId });
       })
     : undefined;
   const ctx = createAccount(message.config, secrets, installClient);
@@ -83,9 +83,15 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
   client = ctx.resolve(ChatClient);
   store = ctx.resolve(ChatStore);
   for (const port of waitingPorts.splice(0)) rpc.connect(port);
-  stopStatus = await trackAccountStatus(ctx, (status) => {
-    if (!stopping) post({ type: 'status', status });
-  });
+  stopStatus = await trackAccountStatus(
+    ctx,
+    (status) => {
+      if (!stopping) post({ type: 'status', status });
+    },
+    (change) => {
+      if (!stopping) post({ type: 'conversation', change });
+    },
+  );
   stopAlerts = trackAccountAlerts(ctx, {
     onAlert: (alert) => {
       if (!stopping) post({ type: 'alert', alert });
@@ -101,6 +107,7 @@ async function start(message: Extract<HostMessage, { type: 'init' }>) {
     },
   });
   if (stopping) return;
+  if (message.config.requestQr && client.loginState.kind === 'idle') void client.login();
   post({ type: 'ready', appInfoOptions: bundledAppInfoOptions() });
 }
 

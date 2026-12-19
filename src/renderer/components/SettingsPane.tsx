@@ -1,5 +1,6 @@
 import { chordLabel } from '@acidify/cecilia-core/model/keybinding';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
+import { productName, projectUrl, releasesUrl } from '@acidify/cecilia-core/model/product';
 import type { Segment } from '@acidify/cecilia-core/model/segment';
 import {
   Button,
@@ -33,7 +34,6 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
-  Bug,
   Ellipsis,
   FolderGit2,
   FolderOpen,
@@ -145,26 +145,19 @@ const colorModeIcons = {
   dark: Moon,
 } satisfies Record<ColorMode, typeof Monitor>;
 
-const projectUrl = 'https://github.com/Wesley-Young/Cecilia';
 const acidifyUrl = 'https://github.com/LagrangeDev/acidify';
 
 const projectLinks = [
   {
     label: '项目主页',
-    detail: 'github.com/Wesley-Young/Cecilia',
+    detail: projectUrl.replace('https://', ''),
     href: projectUrl,
     icon: FolderGit2,
   },
   {
-    label: '问题反馈',
-    detail: 'GitHub Issues',
-    href: `${projectUrl}/issues`,
-    icon: Bug,
-  },
-  {
     label: '更新日志',
     detail: 'Releases',
-    href: `${projectUrl}/releases`,
+    href: releasesUrl,
     icon: Tag,
   },
 ] as const;
@@ -514,7 +507,7 @@ function AppearanceSection() {
     type: 'reply',
     seq: 1,
     senderUin: 0,
-    senderName: previewQuote.senderName ?? 'Cecilia',
+    senderName: previewQuote.senderName ?? productName,
     time: 0,
     segments: [{ type: 'text', text: previewQuote.incoming }],
   };
@@ -945,7 +938,7 @@ function AppearanceSection() {
   );
 }
 
-/** Picks the surface theme for one color mode: Cecilia's own surface modes or a built-in preset. */
+/** Picks the surface theme for one color mode: Primeranieve's own surface modes or a built-in preset. */
 function ThemeRow({
   label,
   heading = false,
@@ -1027,7 +1020,7 @@ function ThemeRow({
           <Select.Popover className="app-no-drag">
             <ListBox>
               <ListBox.Section>
-                <Header>Cecilia</Header>
+                <Header>{productName}</Header>
                 {ownChoices.map(renderItem)}
               </ListBox.Section>
               <Separator className="my-1" />
@@ -1288,6 +1281,13 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
   const settings = useQuery({ ...core.settings.get.queryOptions(), enabled: configurable });
   const [adding, setAdding] = useState(false);
   const [removingActive, setRemovingActive] = useState<AccountProfile | null>(null);
+  const backend = useQuery(shell.backend.state.queryOptions());
+  const updateMerge = useMutation({
+    ...shell.accounts.setMerged.mutationOptions(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(shell.accounts.state.queryKey(), next);
+    },
+  });
   const self = state.kind === 'online' ? state.self : undefined;
   const profiles = accounts.data?.profiles ?? [];
   const activeId = accounts.data?.activeId ?? null;
@@ -1366,7 +1366,7 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
             <>
               <AppLogo size="md" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="font-semibold text-base">Cecilia</span>
+                <span className="font-semibold text-base">{productName}</span>
                 <span className="text-muted text-xs">{connectionStatus ?? '未登录'}</span>
               </div>
             </>
@@ -1408,7 +1408,30 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
           </div>
         </div>
 
-        {configurable && (
+        <div className="border-separator border-t px-5 py-4">
+          <Switch
+            isSelected={accounts.data?.mergeConversations ?? false}
+            isDisabled={accounts.data?.mergeConversations === undefined || updateMerge.isPending}
+            onChange={(merged) => updateMerge.mutate({ merged })}
+            className="w-full"
+          >
+            <Switch.Content className="flex w-full items-center justify-between gap-4">
+              <Label className="font-medium text-sm">合并显示多账号会话</Label>
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Content>
+            <Description className="ps-0">
+              {accounts.data && accounts.data.mergeConversations === undefined
+                ? '请先升级远端服务。'
+                : backend.data?.mode === 'remote'
+                  ? '让远端已登录账号同时接收消息，按账号标注会话。此设置由连接到该服务的设备共享。'
+                  : '已登录的账号同时接收消息。点击其他账号的会话时自动切换发送账号。'}
+            </Description>
+          </Switch>
+          {updateMerge.error && <p className="mt-2 text-sm text-danger">{errorMessage(updateMerge.error)}</p>}
+        </div>
+        {(configurable || otherProfiles.length > 0) && (
           <div
             className={`flex flex-col gap-3 border-separator border-t px-5 ${
               otherProfiles.length > 0 ? 'py-4' : 'py-3'
@@ -1416,24 +1439,28 @@ function AccountSection({ state, onLogout }: { state: LoginState; onLogout: () =
           >
             <div className="flex items-center justify-between gap-4">
               <h3 className="font-medium text-muted text-xs">其他账号</h3>
-              <Button
-                size="sm"
-                variant="ghost"
-                isDisabled={!settings.data}
-                onPress={() => setAdding(true)}
-                className="shrink-0"
-              >
-                <Plus className="size-3.5" aria-hidden="true" />
-                添加
-              </Button>
+              {configurable && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  isDisabled={!settings.data}
+                  onPress={() => setAdding(true)}
+                  className="shrink-0"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                  添加账号
+                </Button>
+              )}
             </div>
-            {otherProfiles.length > 0 && <AccountList profiles={otherProfiles} activeId={activeId} />}
+            {otherProfiles.length > 0 && (
+              <AccountList profiles={otherProfiles} activeId={activeId} removable={configurable} />
+            )}
           </div>
         )}
       </div>
 
       {info.data?.mock ? (
-        <p className="px-1 text-muted text-sm">模拟账号无需配置。</p>
+        <p className="px-1 text-muted text-sm">模拟账号仅用于本机预览。</p>
       ) : configurable ? (
         <>
           <div className="rounded-2xl border border-separator bg-surface p-5">
@@ -1509,7 +1536,7 @@ function AboutSection() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-separator bg-surface px-6 py-7 text-center">
-        <AppLogo size="xl" trackPointer className="shadow-md" />
+        <AppLogo size="xl" interactive />
         <div className="flex flex-col items-center gap-1">
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-xl">{name}</h3>
@@ -1520,9 +1547,8 @@ function AboutSection() {
             )}
           </div>
           <span className="selectable font-mono text-muted text-xs">v{version}</span>
-          <p className="mt-1.5 text-foreground text-sm">Your favorite desktop IM, optimized.</p>
-          <p className="text-muted text-xs">
-            基于{' '}
+          <p className="mt-1.5 text-muted text-xs">
+            基于 Cecilia v0.22.0 与{' '}
             <a
               href={acidifyUrl}
               target="_blank"

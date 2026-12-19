@@ -123,7 +123,7 @@ export default function QzoneSidebar() {
           <span
             aria-hidden="true"
             style={{ translate: `0 ${indicator.top}px`, height: indicator.height }}
-            className={`pointer-events-none absolute inset-x-2 top-0 z-0 rounded-xl bg-accent-soft ${
+            className={`pointer-events-none absolute inset-x-2 top-0 z-0 rounded-xl workspace-row-selected ${
               indicator.animate
                 ? 'transition-[translate,height] duration-260 ease-spring-gentle motion-reduce:transition-none'
                 : ''
@@ -142,9 +142,7 @@ export default function QzoneSidebar() {
                 aria-current={target.kind === kind ? 'page' : undefined}
                 onClick={() => selectQzoneSection(kind)}
                 className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                  target.kind === kind
-                    ? 'font-medium text-accent-soft-foreground'
-                    : 'text-foreground hover:bg-default-hover'
+                  target.kind === kind ? 'font-semibold text-foreground' : 'text-foreground hover:bg-default-hover'
                 }`}
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
@@ -178,9 +176,7 @@ export default function QzoneSidebar() {
                           aria-current={selected ? 'page' : undefined}
                           onClick={() => selectQzoneUser(friend.uin, name)}
                           className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                            selected
-                              ? 'font-medium text-accent-soft-foreground'
-                              : 'text-foreground hover:bg-default-hover'
+                            selected ? 'font-semibold text-foreground' : 'text-foreground hover:bg-default-hover'
                           }`}
                         >
                           <PeerAvatar peer={{ scene: 'friend', uin: friend.uin }} name={name} size="xs" />
@@ -211,9 +207,7 @@ export default function QzoneSidebar() {
                         onClick={() => selectQzoneUser(item.uin, displayName, { promote: false })}
                         onContextMenu={openRecentMenu(item.uin)}
                         className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                          selected
-                            ? 'font-medium text-accent-soft-foreground'
-                            : 'text-foreground hover:bg-default-hover'
+                          selected ? 'font-semibold text-foreground' : 'text-foreground hover:bg-default-hover'
                         }`}
                       >
                         <PeerAvatar peer={{ scene: 'friend', uin: item.uin }} name={displayName} size="xs" />

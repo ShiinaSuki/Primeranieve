@@ -3,7 +3,7 @@ import { serviceToken } from '@fraqjs/kernel';
 import { bundledAppInfoOptions } from '#core/acidify/app-info.ts';
 import type { ChatClient } from '#core/client/service.ts';
 import { AppError } from '#core/errors.ts';
-import type { AccountSettings, SettingsView } from '#core/model/settings.ts';
+import { type AccountSettings, isHostedSigner, type SettingsView } from '#core/model/settings.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 
 export interface SettingsInput {
@@ -43,9 +43,11 @@ export class AccountService {
     const next: AccountSettings = {
       uin: previous.uin,
       signUrl: input.signUrl,
-      signToken: input.signToken ?? previous.signToken,
+      signToken: input.signToken ?? (previous.signUrl === input.signUrl ? previous.signToken : ''),
       appInfo: input.appInfo,
     };
+    if (isHostedSigner(next.signUrl) && !next.signToken)
+      throw new AppError('bad_request', '请填写已绑定此 QQ 号的授权 Token');
     await this.settings.save(next);
     await this.client.applySettings(next);
     return toView(next);

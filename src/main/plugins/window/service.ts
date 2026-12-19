@@ -7,10 +7,15 @@ import type { AppearanceService } from '#main/plugins/appearance/service.ts';
 import type { CustomCssService } from '#main/plugins/custom-css/service.ts';
 import type { ExtensionHostService } from '#main/plugins/extensions/service.ts';
 import type { ColorMode, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
-import type { WindowState } from '#main/shell-rpc.ts';
+import type { OpenChatTarget, WindowState } from '#main/shell-rpc.ts';
 import windowIcon from '../../../../build/icon.png?asset';
 
+import { release } from 'node:os';
 import { join } from 'node:path';
+
+// On Windows 10 a shaped HWND also paints the native resize gutters. Let Chromium
+// composite the rounded client surface instead, keeping the native hit tests.
+const clientCorners = process.platform === 'win32' && Number(release().split('.')[2]) < 22000;
 
 function openExternal(url: string) {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -35,11 +40,11 @@ export class WindowService {
   /** The contact notification pane currently visible on screen (only when Contacts -> Notifications is active). */
   private viewingNotifications: Scene | null = null;
   /** Conversation requested by clicking an OS notification while no renderer listener was attached yet. */
-  private pendingOpenChat: Peer | null = null;
+  private pendingOpenChat: OpenChatTarget | null = null;
   /** Notification scene requested by clicking an OS request notification before any renderer listener attached. */
   private pendingOpenNotifications: Scene | null = null;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
-  private readonly openChatListeners = new Set<(peer: Peer | null) => void>();
+  private readonly openChatListeners = new Set<(target: OpenChatTarget | null) => void>();
   private readonly openNotificationsListeners = new Set<(scene: Scene | null) => void>();
   private readonly focusChatListeners = new Set<(peer: Peer) => void>();
   private readonly focusNotificationsListeners = new Set<(scene: Scene) => void>();
@@ -122,7 +127,7 @@ export class WindowService {
   }
 
   private windowBackgroundColor(): string {
-    return this.appearance.windowBackground(nativeTheme.shouldUseDarkColors);
+    return clientCorners ? '#00000000' : this.appearance.windowBackground(nativeTheme.shouldUseDarkColors);
   }
 
   private resetInsertedCss() {
@@ -202,7 +207,12 @@ export class WindowService {
 
   /** The conversation to reopen on macOS after the window was closed; null on cold start or other platforms. */
   getRestoredChat(): Peer | null {
-    return process.platform === 'darwin' ? (this.pendingOpenChat ?? this.restoredChat) : null;
+    if (process.platform !== 'darwin') return null;
+    if (this.pendingOpenChat)
+      return this.pendingOpenChat.profileId === this.accounts.getAccountsState().activeId
+        ? this.pendingOpenChat.peer
+        : null;
+    return this.restoredChat;
   }
 
   /** Tracks the selected and currently visible conversation across platforms. */
@@ -242,7 +252,7 @@ export class WindowService {
   }
 
   /** Streams notification-driven chat navigation requests to the active renderer window. */
-  onOpenChat(listener: (peer: Peer | null) => void): () => void {
+  onOpenChat(listener: (target: OpenChatTarget | null) => void): () => void {
     this.openChatListeners.add(listener);
     if (this.pendingOpenChat !== null) {
       const target = this.pendingOpenChat;
@@ -306,16 +316,16 @@ export class WindowService {
   }
 
   /** Brings the main window forward and navigates to `peer` (recreating the window if closed on macOS). */
-  openChat(peer: Peer) {
+  openChat(peer: Peer, profileId = this.accounts.getAccountsState().activeId) {
     this.pendingOpenNotifications = null;
     if (this.openChatListeners.size > 0) {
       this.pendingOpenChat = null;
       this.show();
-      for (const listener of this.openChatListeners) listener(peer);
+      for (const listener of this.openChatListeners) listener({ profileId, peer });
       return;
     }
-    this.pendingOpenChat = peer;
-    if (process.platform === 'darwin') this.restoredChat = peer;
+    this.pendingOpenChat = { peer, profileId };
+    if (process.platform === 'darwin' && profileId === this.lastActiveProfileId) this.restoredChat = peer;
     this.show();
   }
 
@@ -335,7 +345,8 @@ export class WindowService {
   }
 
   getState(): WindowState {
-    return { maximized: this.computeMaximized() };
+    const maximized = this.computeMaximized();
+    return { maximized, roundClient: clientCorners && !maximized };
   }
 
   onStateChange(listener: (state: WindowState | null) => void): () => void {
@@ -402,10 +413,10 @@ export class WindowService {
   }
 
   private syncState() {
-    const maximized = this.computeMaximized();
-    if (maximized === this.lastMaximized) return;
-    this.lastMaximized = maximized;
-    for (const listener of this.stateListeners) listener({ maximized });
+    const state = this.getState();
+    if (state.maximized === this.lastMaximized) return;
+    this.lastMaximized = state.maximized;
+    for (const listener of this.stateListeners) listener(state);
   }
 
   /** Bring the main window forward, creating or unhiding it when needed. */
@@ -448,6 +459,8 @@ export class WindowService {
       minWidth: 760,
       minHeight: 520,
       show: false,
+      roundedCorners: true,
+      transparent: clientCorners,
       title: app.name,
       backgroundColor: this.windowBackgroundColor(),
       ...(mac
@@ -477,6 +490,7 @@ export class WindowService {
 
     this.lastMaximized = false;
     const onStateChange = () => this.syncState();
+    window.on('restore', onStateChange);
     window.on('maximize', onStateChange);
     window.on('unmaximize', onStateChange);
     window.on('enter-full-screen', onStateChange);

@@ -1,8 +1,9 @@
 import type { SettingsView } from '@acidify/cecilia-core/model/settings';
-import { Button, FieldError, Input, Label, ListBox, Select, TextField } from '@heroui/react';
+import { Button, FieldError, Input, Label, TextField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 
+import SignOptions, { useSignOptions } from '@/components/SignOptions';
 import { errorMessage, fieldErrors, queryClient, shell } from '@/lib/rpc';
 
 interface Props {
@@ -32,9 +33,9 @@ export default function AddAccountForm({
   onCancel,
 }: Props) {
   const [uin, setUin] = useState(initialUin ?? '');
-  const [signUrl, setSignUrl] = useState(settings.signUrl);
-  const [signToken, setSignToken] = useState('');
-  const [appInfo, setAppInfo] = useState(settings.appInfo);
+  const [invalidUin, setInvalidUin] = useState(false);
+  const config = useSignOptions(settings);
+  const { signUrl, signToken, appInfo } = config;
   const add = useMutation({
     ...shell.accounts.add.mutationOptions(),
     onSuccess: (next) => {
@@ -48,7 +49,14 @@ export default function AddAccountForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (add.isPending) return;
+    if (!/^[1-9]\d{4,10}$/.test(uin)) {
+      setInvalidUin(true);
+      return;
+    }
+    if (!config.validate()) return;
     add.mutate({
+      requestQr: !config.advanced,
       uin: uin === '' ? Number.NaN : Number(uin),
       signUrl,
       signToken,
@@ -58,48 +66,34 @@ export default function AddAccountForm({
   };
 
   return (
-    <form onSubmit={submit} className="flex w-full flex-col gap-4" noValidate>
+    <form onSubmit={submit} className="flex w-full flex-col gap-4 [@media(max-height:580px)]:gap-2" noValidate>
       <TextField
         variant={variant}
         value={uin}
-        onChange={(value) => setUin(value.replace(/\D/g, ''))}
-        isInvalid={errors.uin !== undefined}
+        onChange={(value) => {
+          setInvalidUin(false);
+          setUin(value.replace(/\D/g, ''));
+        }}
+        isInvalid={invalidUin || errors.uin !== undefined}
       >
         <Label>QQ 号</Label>
-        <Input className="font-mono" inputMode="numeric" autoFocus={autoFocus} />
-        <FieldError>{errors.uin}</FieldError>
+        <Input
+          className="font-mono"
+          inputMode="numeric"
+          placeholder="输入 QQ 号"
+          maxLength={11}
+          autoFocus={autoFocus}
+        />
+        <FieldError>{invalidUin ? '请填写正确的 QQ 号' : errors.uin}</FieldError>
       </TextField>
-      <TextField variant={variant} value={signUrl} onChange={setSignUrl} isInvalid={errors.signUrl !== undefined}>
-        <Label>签名服务地址</Label>
-        <Input className="font-mono" placeholder="https://" spellCheck={false} />
-        <FieldError>{errors.signUrl}</FieldError>
-      </TextField>
-      <TextField variant={variant} type="password" value={signToken} onChange={setSignToken}>
-        <Label>签名服务 Token</Label>
-        <Input placeholder={canReuseToken ? '留空沿用当前 Token' : ''} />
-      </TextField>
-      <Select
+      <SignOptions
+        settings={settings}
+        config={config}
+        errors={errors}
         variant={variant}
-        selectedKey={appInfo}
-        onSelectionChange={(key) => key !== null && setAppInfo(String(key))}
-        isInvalid={errors.appInfo !== undefined}
-      >
-        <Label>协议版本</Label>
-        <Select.Trigger>
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover className="app-no-drag">
-          <ListBox>
-            {settings.appInfoOptions.map((option) => (
-              <ListBox.Item key={option.id} id={option.id} textValue={option.label}>
-                {option.label}
-              </ListBox.Item>
-            ))}
-          </ListBox>
-        </Select.Popover>
-        <FieldError>{errors.appInfo}</FieldError>
-      </Select>
+        disabled={add.isPending}
+        adding
+      />
       {add.error && Object.keys(errors).length === 0 && (
         <p className="text-sm text-danger">{errorMessage(add.error)}</p>
       )}
@@ -109,8 +103,8 @@ export default function AddAccountForm({
             取消
           </Button>
         )}
-        <Button type="submit" variant="primary" isPending={add.isPending}>
-          添加账号
+        <Button type="submit" variant="primary" fullWidth={!onCancel} isPending={add.isPending}>
+          {config.advanced ? '添加账号' : '获取登录二维码'}
         </Button>
       </div>
     </form>

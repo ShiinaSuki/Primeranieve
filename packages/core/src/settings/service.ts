@@ -3,10 +3,13 @@ import type { KyselyService } from '@fraqjs/plugin-kysely';
 
 import { defaultAppInfo } from '#core/acidify/app-info.ts';
 import type { NotificationReadCursor } from '#core/model/notification.ts';
-import type { AccountSettings } from '#core/model/settings.ts';
+import { type AccountSettings, signTokenRefPattern } from '#core/model/settings.ts';
 import type { SyncCursor } from '#core/model/sync.ts';
+import type { Secrets } from '#core/secrets/service.ts';
 // Declares the table on FraqDatabase; without it, programs that reach this file only through types lose it.
 import type {} from './schema.ts';
+
+import { randomBytes } from 'node:crypto';
 
 const defaults: AccountSettings = { uin: null, signUrl: '', signToken: '', appInfo: defaultAppInfo };
 
@@ -17,20 +20,31 @@ const defaults: AccountSettings = { uin: null, signUrl: '', signToken: '', appIn
 export class SettingsStore {
   static readonly token = serviceToken<SettingsStore>('cecilia/SettingsStore');
   private readonly kysely: KyselyService;
+  private readonly secrets: Secrets;
   private readonly initialSettings: AccountSettings | undefined;
   private readonly fallbackUin: number | null;
 
-  constructor(kysely: KyselyService, initialSettings?: AccountSettings, fallbackUin: number | null = null) {
+  constructor(
+    kysely: KyselyService,
+    secrets: Secrets,
+    initialSettings?: AccountSettings,
+    fallbackUin: number | null = null,
+  ) {
     this.kysely = kysely;
+    this.secrets = secrets;
     this.initialSettings = initialSettings;
     this.fallbackUin = fallbackUin;
   }
 
   /** Writes seed settings once when a freshly added profile database has not been configured yet. */
   async seed() {
-    if (!this.initialSettings) return;
-    const rows = await this.kysely.db.selectFrom('cecilia_settings').select('key').execute();
-    if (rows.length === 0) await this.save(this.initialSettings);
+    const rows = await this.kysely.db.selectFrom('cecilia_settings').select(['key', 'value']).execute();
+    if (rows.length === 0 && this.initialSettings) await this.save(this.initialSettings);
+    // Primeranieve 0.3, 2026-12-19: move previously inline Sign API tokens to the host secret store.
+    const legacy = rows.find((row) => row.key === 'signToken');
+    if (legacy && legacy.value !== '""' && !rows.some((row) => row.key === 'signTokenRef')) {
+      await this.save(await this.load());
+    }
   }
 
   async load(): Promise<AccountSettings> {
@@ -42,21 +56,42 @@ export class SettingsStore {
     return {
       uin: typeof stored.uin === 'number' ? stored.uin : (this.fallbackUin ?? defaults.uin),
       signUrl: text('signUrl'),
-      signToken: text('signToken'),
+      signToken:
+        typeof stored.signTokenRef === 'string' && signTokenRefPattern.test(stored.signTokenRef)
+          ? ((await this.secrets.get(stored.signTokenRef)) ?? '')
+          : text('signToken'),
       appInfo: text('appInfo'),
     };
   }
 
   async save(settings: AccountSettings) {
-    await this.kysely.db.transaction().execute(async (trx) => {
-      for (const [key, value] of Object.entries(settings)) {
-        await trx
-          .insertInto('cecilia_settings')
-          .values({ key, value: JSON.stringify(value) })
-          .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: JSON.stringify(value) }))
-          .execute();
-      }
-    });
+    const db = this.kysely.db;
+    const previous = await db
+      .selectFrom('cecilia_settings')
+      .select('value')
+      .where('key', '=', 'signTokenRef')
+      .executeTakeFirst();
+    const oldRef = previous ? JSON.parse(previous.value) : undefined;
+    // Commit the reference only after the new secret is durable. A failed write keeps the old settings usable.
+    const nextRef = settings.signToken ? `sign-token-${randomBytes(16).toString('hex')}` : '';
+    if (nextRef) await this.secrets.set(nextRef, settings.signToken);
+    try {
+      await db.transaction().execute(async (trx) => {
+        const values = { ...settings, signToken: '', signTokenRef: nextRef };
+        for (const [key, value] of Object.entries(values)) {
+          await trx
+            .insertInto('cecilia_settings')
+            .values({ key, value: JSON.stringify(value) })
+            .onConflict((conflict) => conflict.column('key').doUpdateSet({ value: JSON.stringify(value) }))
+            .execute();
+        }
+      });
+    } catch (error) {
+      if (nextRef) await this.secrets.delete(nextRef).catch(() => undefined);
+      throw error;
+    }
+    if (typeof oldRef === 'string' && signTokenRefPattern.test(oldRef))
+      await this.secrets.delete(oldRef).catch(() => undefined);
   }
 
   /** Whether saved credentials should log in automatically on startup; defaults to true until the user logs out. */

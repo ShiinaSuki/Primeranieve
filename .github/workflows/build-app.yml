@@ -1,4 +1,4 @@
-# Manual runs build artifacts only. Pushing a package.json version change to main builds, tags, and publishes a Release (and publishes @acidify/cecilia-plugin-sdk to npm on stable releases).
+# Manual runs build artifacts only. A version change on main publishes Primeranieve to GitHub Releases.
 name: Build and release
 
 on:
@@ -27,6 +27,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      matrix: ${{ steps.version.outputs.matrix }}
       should_build: ${{ steps.version.outputs.should_build }}
       should_release: ${{ steps.version.outputs.should_release }}
     steps:
@@ -38,12 +39,27 @@ jobs:
         id: version
         env:
           EVENT_BEFORE: ${{ github.event.before }}
+          HAS_MAC_SIGNING: ${{ secrets.CSC_LINK != '' }}
         run: |
           node <<'NODE'
           const { execFileSync } = require('node:child_process');
           const { appendFileSync, existsSync, readdirSync, readFileSync } = require('node:fs');
           const path = require('node:path');
-          const { version } = require('./package.json');
+          const { version, productName, appId } = require('./package.json');
+          const builder = readFileSync('electron-builder.yml', 'utf8').split(/\r?\n/);
+          if (!builder.includes(`appId: ${appId}`) || !builder.includes(`productName: ${productName}`)) {
+            throw new Error('Electron packaging identity must match package.json');
+          }
+
+          // Windows and Linux can ship before the first macOS signing identity is provisioned.
+          const include = [
+            { os: 'windows-latest', platform: 'win', channel: 'win-x64' },
+            { os: 'ubuntu-latest', platform: 'linux', channel: 'linux-x64' },
+          ];
+          if (process.env.HAS_MAC_SIGNING === 'true') {
+            include.push({ os: 'macos-latest', platform: 'mac', channel: 'osx-arm64' });
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
 
           const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$/;
           const match = semver.exec(version);
@@ -138,17 +154,7 @@ jobs:
     if: needs.verify.outputs.should_build == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            platform: mac
-            channel: osx-arm64
-          - os: windows-latest
-            platform: win
-            channel: win-x64
-          - os: ubuntu-latest
-            platform: linux
-            channel: linux-x64
+      matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -226,7 +232,7 @@ jobs:
           fi
 
           # Create a temporary keychain shared by electron-builder, vpk, and notarytool.
-          keychain="$RUNNER_TEMP/cecilia-signing.keychain-db"
+          keychain="$RUNNER_TEMP/primeranieve-signing.keychain-db"
           kc_pass="$(openssl rand -hex 24)"
           p12_path="$RUNNER_TEMP/devid.p12"
           key_path="$RUNNER_TEMP/AuthKey.p8"
@@ -257,7 +263,7 @@ jobs:
             exit 1
           fi
 
-          xcrun notarytool store-credentials "cecilia-notary" \
+          xcrun notarytool store-credentials "primeranieve-notary" \
             --key "$key_path" \
             --key-id "$APPLE_API_KEY_ID" \
             --issuer "$APPLE_API_ISSUER" \
@@ -281,19 +287,19 @@ jobs:
 
           # Pack with Velopack (--signDisableDeep preserves Electron helper entitlements while signing UpdateMac and the outer bundle).
           vpk "[osx]" pack \
-            --packId Cecilia \
-            --packTitle Cecilia \
-            --packAuthors "Wei FeiYang" \
+            --packId Primeranieve \
+            --packTitle Primeranieve \
+            --packAuthors "ChunchunOwO" \
             --packVersion "$VERSION" \
-            --packDir dist/mac-arm64/Cecilia.app \
-            --mainExe Cecilia \
+            --packDir dist/mac-arm64/Primeranieve.app \
+            --mainExe Primeranieve \
             --channel osx-arm64 \
             --outputDir releases/osx-arm64 \
             --noInst \
             --signDisableDeep \
             --signAppIdentity "$SIGN_APP_IDENTITY" \
             --signEntitlements build/mac.entitlements \
-            --notaryProfile cecilia-notary
+            --notaryProfile primeranieve-notary
 
           # Extract the notarized .app from Velopack's archive, verify it, and wrap it into a signed & notarized DMG.
           portable_zip="$(find releases/osx-arm64 -maxdepth 1 -type f -name '*-Portable.zip' | head -n 1)"
@@ -306,7 +312,7 @@ jobs:
           mkdir -p "$dmg_stage" releases/upload
           ditto -xk "$portable_zip" "$dmg_stage"
 
-          app="$dmg_stage/Cecilia.app"
+          app="$dmg_stage/Primeranieve.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           info="$(codesign -dvv "$app" 2>&1)"
           printf '%s\n' "$info" | grep -q '^Authority=Developer ID Application:'
@@ -315,10 +321,10 @@ jobs:
           xcrun stapler validate "$app"
 
           ln -s /Applications "$dmg_stage/Applications"
-          dmg_path="releases/upload/Cecilia-${VERSION}-mac-arm64.dmg"
-          hdiutil create -volname "Cecilia" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
+          dmg_path="releases/upload/Primeranieve-${VERSION}-mac-arm64.dmg"
+          hdiutil create -volname "Primeranieve" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path"
           codesign --force --timestamp --sign "$SIGN_APP_IDENTITY" "$dmg_path"
-          xcrun notarytool submit "$dmg_path" --keychain-profile "cecilia-notary" --wait
+          xcrun notarytool submit "$dmg_path" --keychain-profile "primeranieve-notary" --wait
           xcrun stapler staple "$dmg_path"
           xcrun stapler validate "$dmg_path"
 
@@ -330,7 +336,7 @@ jobs:
             const version = process.env.VERSION;
             const feedName = "releases.osx-arm64.json";
             const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
-            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            const assets = (feed.Assets ?? []).filter((asset) => asset.PackageId === "Primeranieve" && asset.Version === version);
             if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
             fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
             for (const asset of assets) {
@@ -354,13 +360,14 @@ jobs:
         run: |
           pnpm exec electron-builder --win --dir --publish never
           vpk "[win]" pack \
-            --packId Cecilia \
-            --packTitle Cecilia \
-            --packAuthors "Wei FeiYang" \
+            --packId Primeranieve \
+            --packTitle Primeranieve \
+            --packAuthors "ChunchunOwO" \
             --packVersion "$VERSION" \
             --packDir dist/win-unpacked \
-            --mainExe Cecilia.exe \
-            --aumid io.github.wesley-young.cecilia \
+            --mainExe Primeranieve.exe \
+            --runtime win-x64 \
+            --aumid io.github.chunchunowo.primeranieve \
             --icon build/icon.ico \
             --channel win-x64 \
             --outputDir releases/win-x64
@@ -386,7 +393,7 @@ jobs:
             const version = process.env.VERSION;
             const feedName = "releases.win-x64.json";
             const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
-            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            const assets = (feed.Assets ?? []).filter((asset) => asset.PackageId === "Primeranieve" && asset.Version === version);
             if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
             fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
             for (const asset of assets) {
@@ -401,12 +408,13 @@ jobs:
         run: |
           pnpm exec electron-builder --linux --dir --publish never
           vpk "[linux]" pack \
-            --packId Cecilia \
-            --packTitle Cecilia \
-            --packAuthors "Wei FeiYang" \
+            --packId Primeranieve \
+            --packTitle Primeranieve \
+            --packAuthors "ChunchunOwO" \
             --packVersion "$VERSION" \
             --packDir dist/linux-unpacked \
-            --mainExe cecilia \
+            --mainExe primeranieve \
+            --runtime linux-x64 \
             --icon build/icon.png \
             --categories Network \
             --channel linux-x64 \
@@ -418,7 +426,7 @@ jobs:
             echo "Expected Velopack AppImage in releases/linux-x64" >&2
             exit 1
           fi
-          cp "$appimage" "releases/upload/Cecilia-${VERSION}-linux-x64.AppImage"
+          cp "$appimage" "releases/upload/Primeranieve-${VERSION}-linux-x64.AppImage"
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
@@ -427,7 +435,7 @@ jobs:
             const version = process.env.VERSION;
             const feedName = "releases.linux-x64.json";
             const feed = JSON.parse(fs.readFileSync(path.join(dir, feedName), "utf8"));
-            const assets = (feed.Assets ?? []).filter((asset) => asset.Version === version);
+            const assets = (feed.Assets ?? []).filter((asset) => asset.PackageId === "Primeranieve" && asset.Version === version);
             if (assets.length === 0) throw new Error(`No assets found for ${version} in ${feedName}`);
             fs.copyFileSync(path.join(dir, feedName), path.join(out, feedName));
             for (const asset of assets) {
@@ -437,7 +445,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Cecilia-${{ needs.verify.outputs.version }}-${{ matrix.platform }}
+          name: Primeranieve-${{ needs.verify.outputs.version }}-${{ matrix.platform }}
           path: releases/upload/*
           if-no-files-found: error
           # Installers and nupkg archives are already compressed.
@@ -503,7 +511,7 @@ jobs:
           NODE
       - uses: actions/download-artifact@v7
         with:
-          pattern: Cecilia-${{ needs.verify.outputs.version }}-*
+          pattern: Primeranieve-${{ needs.verify.outputs.version }}-*
           path: release
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
@@ -511,7 +519,7 @@ jobs:
           tag_name: ${{ needs.verify.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: |
-            release/*.dmg
+            ${{ contains(needs.verify.outputs.matrix, 'osx-arm64') && 'release/*.dmg' || '' }}
             release/*-Setup.exe
             release/*-Portable.zip
             release/*.AppImage
@@ -536,42 +544,3 @@ jobs:
       prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
       push: true
       smoke_test: false
-
-  publish-sdk:
-    if: needs.verify.outputs.should_release == 'true' && needs.verify.outputs.prerelease != 'true'
-    needs: [verify, build, docker]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-      # The pnpm version comes from `packageManager` in package.json.
-      - uses: pnpm/action-setup@v6
-        with:
-          cache: true
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          # pnpm/action-setup caches the store.
-          package-manager-cache: false
-      - name: Check if version is already published
-        id: check
-        env:
-          VERSION: ${{ needs.verify.outputs.version }}
-        run: |
-          published_version="$(npm view "@acidify/cecilia-plugin-sdk@${VERSION}" version 2>/dev/null || true)"
-          if [ "$published_version" = "$VERSION" ]; then
-            echo "@acidify/cecilia-plugin-sdk@${VERSION} is already published on npm; skipping."
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.check.outputs.published != 'true'
-        run: pnpm install --frozen-lockfile
-      - name: Publish @acidify/cecilia-plugin-sdk to npm
-        if: steps.check.outputs.published != 'true'
-        working-directory: packages/plugin-sdk
-        run: |
-          npm --version
-          npm publish --access public --provenance

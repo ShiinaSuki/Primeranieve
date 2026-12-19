@@ -1,6 +1,7 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
 import { type Generated, type Selectable, sql } from 'kysely';
 
+import type { InboxReason } from '#core/model/inbox.ts';
 import type { ChatMessage, MessageStatus } from '#core/model/message.ts';
 import type { Scene } from '#core/model/peer.ts';
 import { mergeAdjacentTextSegments, type Segment } from '#core/model/segment.ts';
@@ -51,6 +52,16 @@ export interface MessageSearchStateTable {
 declare module '@fraqjs/plugin-kysely' {
   interface FraqDatabase {
     cecilia_messages: MessageTable;
+    primeranieve_inbox: {
+      message_id: number;
+      reason: InboxReason;
+      source_mask: number;
+      keyword: string | null;
+      added_at: number;
+      remind_at: number | null;
+      done_at: number | null;
+    };
+    primeranieve_keywords: { word: string; position: number };
     cecilia_message_reactions: MessageReactionTable;
     cecilia_message_search_state: MessageSearchStateTable;
   }
@@ -225,6 +236,33 @@ export const messageSchema: SchemaDefinition = {
           .addColumn('cursor_id', 'integer')
           .addColumn('completed', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
+      },
+    },
+    '009_inbox_and_media_browsing': {
+      async up(db) {
+        await sql`create table primeranieve_inbox (
+          message_id integer primary key references cecilia_messages(id) on delete cascade,
+          reason text not null, keyword text, added_at integer not null, remind_at integer, done_at integer
+        )`.execute(db);
+        await sql`create table primeranieve_keywords (word text primary key, position integer not null)`.execute(db);
+        await sql`create index primeranieve_inbox_queue on primeranieve_inbox(done_at, remind_at, added_at desc)`.execute(
+          db,
+        );
+        await sql`create index primeranieve_message_time on cecilia_messages(time desc, id desc)
+          where status='sent' and seq is not null`.execute(db);
+        await sql`create trigger primeranieve_inbox_recall after update of status on cecilia_messages
+          when new.status <> 'sent' begin delete from primeranieve_inbox where message_id=old.id; end`.execute(db);
+        await sql`create trigger primeranieve_inbox_delete after delete on cecilia_messages
+          begin delete from primeranieve_inbox where message_id=old.id; end`.execute(db);
+      },
+    },
+    '010_inbox_sources': {
+      async up(db) {
+        await sql`alter table primeranieve_inbox add column source_mask integer not null default 0`.execute(db);
+        await sql`update primeranieve_inbox set source_mask = (
+          case reason when 'mention' then 1 when 'reply' then 2 when 'care' then 4
+            when 'keyword' then 8 when 'saved' then 16 else 0 end
+          ) | (case when keyword is not null then 8 else 0 end)`.execute(db);
       },
     },
   },

@@ -8,6 +8,7 @@ import { samePeer } from '@acidify/cecilia-core/model/peer';
 import { useSyncExternalStore } from 'react';
 
 import { core, coreClient, queryClient, shell, shellClient } from '@/lib/rpc';
+import { workspace } from '@/lib/workspace';
 import {
   getActiveChatSession,
   getActiveChatSnapshot,
@@ -335,15 +336,11 @@ function createRendererContext(id: string, bag: DisposableBag): RendererExtensio
       useActiveChat: () => useActiveChatSnapshot(),
       onActiveChatChange: (listener) => bag.add(subscribeActiveChatSnapshot(listener)),
       openChat: (peer) => {
-        getActiveChatSession()?.openChat(peer);
+        void workspace()?.open(peer);
       },
       jumpToMessage: async (peer, seq) => {
         const session = getActiveChatSession();
-        if (!session) return false;
-        if (!samePeer(session.peer, peer)) {
-          session.openChat(peer);
-          return false;
-        }
+        if (!session || !samePeer(session.peer, peer)) return (await workspace()?.open(peer, seq)) ?? false;
         return await session.jumpToSeq(seq);
       },
       openSidePanel: (panelId) => {

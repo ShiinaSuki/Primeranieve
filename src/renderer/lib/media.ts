@@ -51,3 +51,14 @@ export function syncMotion(): void {
   system.addEventListener('change', apply);
   apply();
 }
+
+const compactChatQuery = window.matchMedia('(max-width: 900px)');
+function onCompactChange(notify: () => void) {
+  compactChatQuery.addEventListener('change', notify);
+  return () => compactChatQuery.removeEventListener('change', notify);
+}
+
+/** Compact layouts opt into the member column per chat without changing desktop preferences. */
+export function useCompactChat() {
+  return useSyncExternalStore(onCompactChange, () => compactChatQuery.matches);
+}

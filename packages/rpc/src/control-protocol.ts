@@ -2,6 +2,7 @@
 // Uses the same CBOR encoding and `[uint32be length][CBOR]` stream framing as Core RPC so both planes multiplex over
 // a single HTTP/2 connection.
 
+import type { SessionEvent } from '@acidify/cecilia-core/model/account-sessions';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import type { AccountStatus } from '@acidify/cecilia-plugin-sdk/model';
@@ -13,6 +14,7 @@ export const h2ControlStatePath = '/api/control/state';
 export const h2ControlAddAccountPath = '/api/control/accounts/add';
 export const h2ControlSwitchAccountPath = '/api/control/accounts/switch';
 export const h2ControlRemoveAccountPath = '/api/control/accounts/remove';
+export const h2ControlMergeAccountsPath = '/api/control/accounts/merge';
 export const h2ControlEventsPath = '/api/control/events';
 
 export type ControlErrorCode =
@@ -39,11 +41,12 @@ export interface ControlAccountIdPayload {
 }
 
 export type ControlStreamFrame =
+  | { kind: 'sessions'; event: SessionEvent }
   | { kind: 'snapshot'; accounts: AccountsState; status: AccountStatus; protocolVersion: number; serverVersion: string }
   | { kind: 'accounts'; state: AccountsState }
   | { kind: 'status'; status: AccountStatus }
-  | { kind: 'alert'; alert: MessageAlert }
-  | { kind: 'alert-dismiss'; dismiss: AlertDismiss }
+  | { kind: 'alert'; profileId?: string | null; alert: MessageAlert }
+  | { kind: 'alert-dismiss'; profileId?: string | null; dismiss: AlertDismiss }
   | { kind: 'request-alert'; alert: RequestAlert }
   | { kind: 'request-alert-dismiss'; dismiss: RequestAlertDismiss }
   | { kind: 'ping' };

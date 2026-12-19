@@ -55,7 +55,7 @@ export default defineConfig({
       chunkSizeWarningLimit: 2048,
       rollupOptions: { input: { index: src('renderer/index.html') } },
     },
-    // In development the main process proxies app://cecilia/* to this server, so the page origin is app://cecilia
+    // In development the main process proxies app://primeranieve/* to this server, so the page origin is app://primeranieve
     // and the HMR client cannot infer the socket address from it.
     server: {
       host: 'localhost',

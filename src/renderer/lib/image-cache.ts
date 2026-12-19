@@ -1,7 +1,8 @@
+import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { queryOptions } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { coreClient, type ImageCacheProgressUpdate, queryClient, shell, shellClient } from '@/lib/rpc';
+import { core, coreClient, type ImageCacheProgressUpdate, queryClient, shell, shellClient } from '@/lib/rpc';
 
 /** Image URLs expire; one this old is fetched again the next time it is shown. */
 export const imageUrlLifetime = 30 * 60 * 1000;
@@ -91,15 +92,42 @@ async function activeAccountId(): Promise<string> {
   return fresh;
 }
 
+/** Restored chats can render before the saved session reconnects. Only cache misses need to wait. */
+function waitForImageLogin(signal: AbortSignal): Promise<void> | undefined {
+  const cache = queryClient.getQueryCache();
+  const login = cache.find<LoginState>({ queryKey: core.login.state.queryKey() });
+  if (login?.state.data?.kind !== 'logging-in') return;
+  return new Promise<void>((resolve) => {
+    const unsubscribe = cache.subscribe((event) => {
+      if (event.query === login && (event.type === 'removed' || login.state.data?.kind !== 'logging-in')) finish();
+    });
+    function finish() {
+      unsubscribe();
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
 /**
  * Where to show the image of a message from. The main process keeps every image it has fetched, so the server is
  * asked for an address only the first time; an image that cannot be kept is shown from the server as before.
  */
-async function resolveChatImage(fileId: string): Promise<string> {
+async function resolveChatImage(fileId: string, signal: AbortSignal): Promise<string> {
   const accountId = await activeAccountId();
+  signal.throwIfAborted();
   const cached = await shellClient.media.imageCached.query({ accountId, fileId });
+  signal.throwIfAborted();
   if (cached) return cached.src;
-  const url = await coreClient.media.imageUrl.query({ fileId });
+  if (!fileId.startsWith('local:')) {
+    await waitForImageLogin(signal);
+    signal.throwIfAborted();
+    if (queryClient.getQueryData(core.login.state.queryKey())?.kind !== 'online')
+      throw new Error('账号离线，暂时无法加载图片');
+  }
+  const url = await coreClient.media.imageUrl.query({ fileId }, { signal });
+  signal.throwIfAborted();
   // Not a server address: an image sent from here that the server does not hold yet comes as a data URL.
   if (!/^https?:/.test(url)) return url;
   try {
@@ -113,6 +141,6 @@ async function resolveChatImage(fileId: string): Promise<string> {
 export const chatImageOptions = (fileId: string) =>
   queryOptions({
     queryKey: [...chatImageKey, fileId],
-    queryFn: () => resolveChatImage(fileId),
+    queryFn: ({ signal }) => resolveChatImage(fileId, signal),
     staleTime: imageUrlLifetime,
   });

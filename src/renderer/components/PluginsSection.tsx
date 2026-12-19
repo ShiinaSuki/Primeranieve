@@ -5,6 +5,7 @@ import {
   type ExternalPluginInstallPreview,
   maxPluginZipFileBytes,
 } from '@acidify/cecilia-core/model/extension';
+import { productName } from '@acidify/cecilia-core/model/product';
 import { AlertDialog, Button, Chip, Dropdown, Modal, Separator, Spinner, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -576,7 +577,7 @@ function InstallPluginDialog({
               <div className="flex flex-col gap-0.5">
                 <p className="font-semibold">外部插件代码不受信任</p>
                 <p className="opacity-90">
-                  Cecilia
+                  {productName}{' '}
                   不会审查外部插件。恶意代码可能窃取账号与本地数据，甚至对计算机造成破坏，请仅安装来源完全可信的插件。
                 </p>
               </div>
@@ -669,7 +670,7 @@ function UninstallPluginDialog({
   );
 }
 
-/** Settings section for managing bundled and external Cecilia plugins. */
+/** Settings section for managing bundled and external Primeranieve plugins. */
 export default function PluginsSection() {
   const stateQuery = useQuery(shell.extensions.state.queryOptions());
   const prefsQuery = useQuery(shell.prefs.get.queryOptions());

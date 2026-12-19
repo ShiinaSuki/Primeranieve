@@ -150,7 +150,7 @@ export default function CollectionsSidebar() {
           <span
             aria-hidden="true"
             style={{ translate: `0 ${indicator.top}px`, height: indicator.height }}
-            className={`pointer-events-none absolute inset-x-3 top-0 rounded-xl bg-accent ${
+            className={`pointer-events-none absolute inset-x-3 top-0 rounded-xl workspace-row-selected ${
               indicator.animate
                 ? 'transition-[translate,height] duration-260 ease-spring-gentle motion-reduce:transition-none'
                 : ''
@@ -165,7 +165,7 @@ export default function CollectionsSidebar() {
           type="button"
           onClick={() => choose({ kind: 'all' })}
           className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-            activeKey === 'all' ? 'font-medium text-accent-foreground' : 'hover:bg-default-hover'
+            activeKey === 'all' ? 'font-semibold text-foreground' : 'hover:bg-default-hover'
           }`}
         >
           <Bookmark
@@ -188,7 +188,7 @@ export default function CollectionsSidebar() {
               type="button"
               onClick={() => choose({ kind: 'type', type: kind })}
               className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                selected ? 'font-medium text-accent-foreground' : 'hover:bg-default-hover'
+                selected ? 'font-semibold text-foreground' : 'hover:bg-default-hover'
               }`}
             >
               <Icon
@@ -215,7 +215,7 @@ export default function CollectionsSidebar() {
                   type="button"
                   onClick={() => choose({ kind: 'group', groupId: group.groupId })}
                   className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                    selected ? 'font-medium text-accent-foreground' : 'hover:bg-default-hover'
+                    selected ? 'font-semibold text-foreground' : 'hover:bg-default-hover'
                   }`}
                 >
                   <Folder

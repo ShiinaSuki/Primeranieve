@@ -1,3 +1,14 @@
+/** Managed locally by the desktop shell. This reserved host is never requested over the network. */
+export const localSignerUrl = 'https://local-sign.primeranieve.invalid';
+export const hostedSignerUrl = 'https://sign.lagrangecore.org';
+export const signerGuide = 'https://github.com/LagrangeDev/SignApiGuide';
+export const hostedProtocol = 'Linux_46494';
+export function isHostedSigner(value: string) {
+  return value.trim().replace(/\/+$/, '') === hostedSignerUrl;
+}
+
+export const signTokenRefPattern = /^sign-token-[a-f0-9]{32}$/;
+
 /** How the account logs in; kept in the account's database and edited in the interface. */
 export interface AccountSettings {
   /** The account to log in as. The sign service needs it before the QR code is scanned. */
@@ -32,6 +43,8 @@ export function isComplete(settings: AccountSettings): boolean {
 
 /** How a host starts an account context. Everything about logging in is in the account's own settings. */
 export interface AccountConfig {
+  /** Set only by an explicit add-and-scan action, never by profile switching. */
+  requestQr?: boolean | undefined;
   /** Stable identifier of the active profile (`mock` or `uin-<qq>`), or null before any real account exists. */
   profileId: string | null;
   /** Holds the database and private metadata/outgoing cache of this account, or null for an unconfigured process. */

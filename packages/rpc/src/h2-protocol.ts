@@ -3,6 +3,8 @@
 // HTTP/2 stream so binary payloads (`Uint8Array`) transfer without base64 expansion and every stream gets independent
 // HTTP/2 flow control.
 
+import { productName } from '@acidify/cecilia-core/model/product';
+
 import { decodeCbor, encodeCbor } from './cbor.ts';
 
 /**
@@ -51,18 +53,20 @@ export function formatProtocolMismatchMessage(
 ): string {
   const versionTag = serverVersion ? `（v${serverVersion}）` : '';
   if (clientProtocol === null) {
-    return `客户端未声明协议版本，请更新 Cecilia（服务端协议 v${serverProtocol}）`;
+    return `客户端未声明协议版本，请更新 ${productName}（服务端协议 v${serverProtocol}）`;
   }
   if (serverProtocol < clientProtocol) {
     return `远端服务版本过旧${versionTag}，请升级服务端`;
   }
   if (serverProtocol > clientProtocol) {
-    return `当前客户端版本过旧，请更新 Cecilia${serverVersion ? `（服务端 v${serverVersion}）` : ''}`;
+    return `当前客户端版本过旧，请更新 ${productName}${serverVersion ? `（服务端 v${serverVersion}）` : ''}`;
   }
   return '客户端与远端服务协议版本不兼容';
 }
 
 export interface H2CallRequest {
+  /** Prevents a request queued before a profile switch from reaching the new account. */
+  profileId?: string | null | undefined;
   type: 'query' | 'mutation';
   path: string;
   input: unknown;
@@ -76,6 +80,8 @@ export interface H2ResumeCursor {
 }
 
 export interface H2SubscribeRequest {
+  /** Prevents a request queued before a profile switch from reaching the new account. */
+  profileId?: string | null | undefined;
   path: string;
   input: unknown;
   /** Optional resume cursor for buffered event streams (`updates`). */

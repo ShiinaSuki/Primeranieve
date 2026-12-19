@@ -1,3 +1,4 @@
+import { appId, productName } from '@acidify/cecilia-core/model/product';
 import { VelopackApp } from '@acidify/velopack-ts';
 import { app, dialog } from 'electron';
 
@@ -20,8 +21,8 @@ const velopackApp = app.isPackaged
 velopackApp?.handleFastCallbacksSync();
 
 // Process-level lifecycle only: the single-instance lock, startup and shutdown. Everything else is a plugin.
-app.setName('Cecilia');
-if (process.platform === 'win32') app.setAppUserModelId('io.github.wesley-young.cecilia');
+app.setName(productName);
+if (process.platform === 'win32') app.setAppUserModelId(appId);
 // Work around Chromium's composited background-color transition flicker (crbug.com/575916161), where a button
 // transitioning out of a fill can briefly flash its previous background color on completion or rewind.
 const disabledFeatures = app.commandLine.getSwitchValue('disable-features');
@@ -50,7 +51,7 @@ function showWindow() {
 
 /** Startup cannot continue. */
 function fail(error: unknown) {
-  dialog.showErrorBox('Cecilia 启动失败', error instanceof Error ? error.message : String(error));
+  dialog.showErrorBox(`${productName} 启动失败`, error instanceof Error ? error.message : String(error));
   app.exit(1);
 }
 
@@ -69,7 +70,7 @@ function onSignal(signal: NodeJS.Signals) {
 async function start() {
   const config = loadConfig();
   openLogFile(config.dirs.logs);
-  if (velopackApp) await velopackApp.run();
+  if (velopackApp) await velopackApp.run(productName);
   await app.whenReady();
   // Register after ready: Chromium installs a one-shot (SA_RESETHAND) SIGINT/SIGTERM handler during startup, which
   // would let the second SIGINT forwarded by electron-vite on Ctrl+C kill Electron before `before-quit` finishes.

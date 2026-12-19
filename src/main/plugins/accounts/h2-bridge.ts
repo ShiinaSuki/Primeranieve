@@ -52,6 +52,7 @@ function toTrpcError(raw: unknown): TRPCError {
 }
 
 export interface Http2PortBridgeOptions {
+  profileId?: string | null;
   /** Called when a remote subscription reports a non-resumable gap (`reset`) so the host can refresh the window. */
   onReset?: (() => void) | undefined;
 }
@@ -87,6 +88,7 @@ export function bridgePortToHttp2(
     const { id, type, path, input } = message;
     if (type === 'subscription') {
       const stop = client.subscribe(path, input, {
+        profileId: options?.profileId,
         onData: (data) => send({ kind: 'data', id, data }),
         onError: (error) => {
           subscriptions.delete(id);
@@ -105,7 +107,7 @@ export function bridgePortToHttp2(
     const abort = new AbortController();
     inflightCalls.set(id, abort);
     void client
-      .call(type, path, input, abort.signal)
+      .call(type, path, input, abort.signal, options?.profileId)
       .then((response) => {
         if (closed || abort.signal.aborted) return;
         if (response.ok) send({ kind: 'result', id, data: response.data });
@@ -147,7 +149,9 @@ export class Http2FileUploadTransport implements FileUploadTransport {
   private readonly client: Http2CoreClient;
   private readonly abortController = new AbortController();
 
-  constructor(client: Http2CoreClient) {
+  private readonly profileId: string | null;
+  constructor(client: Http2CoreClient, profileId: string | null) {
+    this.profileId = profileId;
     this.client = client;
   }
 
@@ -171,6 +175,7 @@ export class Http2FileUploadTransport implements FileUploadTransport {
           else if (event.type === 'done') fileId = event.fileId;
         },
         this.abortController.signal,
+        this.profileId,
       );
     } catch (error) {
       if (error instanceof TRPCError) throw error;
@@ -192,7 +197,7 @@ export class Http2FileUploadTransport implements FileUploadTransport {
 
   private async mutate<T>(path: string, input: unknown): Promise<T> {
     try {
-      const response = await this.client.call('mutation', path, input, this.abortController.signal);
+      const response = await this.client.call('mutation', path, input, this.abortController.signal, this.profileId);
       if (response.ok) return response.data as T;
       throw toTrpcError(response.error);
     } catch (error) {

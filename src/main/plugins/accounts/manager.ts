@@ -1,3 +1,4 @@
+import type { SessionEvent } from '@acidify/cecilia-core/model/account-sessions';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import { type AccountsState, type AddAccountInput, ProfileStore } from '@acidify/cecilia-core/profiles';
 import { Http2CoreClient, Http2TransportError } from '@acidify/cecilia-rpc/h2-client';
@@ -57,6 +58,8 @@ export class AccountManager extends AccountBackend {
   private readonly logger: Logger;
 
   private active: AccountRunner | undefined;
+  private offSessions: (() => void) | undefined;
+  private readonly sessionListeners = new Set<(event: SessionEvent | null) => void>();
   private offRunnerStatus: (() => void) | undefined;
   private offRunnerAlert: (() => void) | undefined;
   private offRunnerAccounts: (() => void) | undefined;
@@ -219,6 +222,23 @@ export class AccountManager extends AccountBackend {
     return () => {
       this.alertListeners.delete(listener);
     };
+  }
+
+  getSessionSnapshot(): SessionEvent {
+    return this.active?.sessions.snapshot() ?? { kind: 'snapshot', sessions: [] };
+  }
+
+  onSessionUpdate(listener: (event: SessionEvent | null) => void) {
+    this.sessionListeners.add(listener);
+    return () => {
+      this.sessionListeners.delete(listener);
+    };
+  }
+
+  async setMerged(merged: boolean): Promise<AccountsState> {
+    if (!this.active || this.switching)
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号服务尚未就绪' });
+    return this.active.setMerged(merged);
   }
 
   getAccountsState(): AccountsState {
@@ -436,6 +456,8 @@ export class AccountManager extends AccountBackend {
     this.alertListeners.clear();
     for (const listener of this.accountsListeners) listener(null);
     this.accountsListeners.clear();
+    for (const listener of this.sessionListeners) listener(null);
+    this.sessionListeners.clear();
     for (const listener of this.backendListeners) listener(null);
     this.backendListeners.clear();
     const runner = this.active;
@@ -462,6 +484,11 @@ export class AccountManager extends AccountBackend {
   private attachRunner(runner: AccountRunner) {
     this.detachRunnerListeners();
     this.active = runner;
+    this.offSessions = runner.sessions.listen((event) => {
+      for (const listener of this.sessionListeners) listener(event);
+    });
+    const snapshot = runner.sessions.snapshot();
+    for (const listener of this.sessionListeners) listener(snapshot);
 
     this.offRunnerStatus = runner.onStatusChange((status) => {
       for (const listener of this.statusListeners) listener(status);
@@ -493,6 +520,8 @@ export class AccountManager extends AccountBackend {
   }
 
   private detachRunnerListeners() {
+    this.offSessions?.();
+    this.offSessions = undefined;
     this.offRunnerStatus?.();
     this.offRunnerStatus = undefined;
     this.offRunnerAlert?.();

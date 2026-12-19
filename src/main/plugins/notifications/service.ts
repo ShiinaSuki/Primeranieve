@@ -1,5 +1,5 @@
 import type { AlertMentionKind, MessageAlert, RequestAlert } from '@acidify/cecilia-core/model/alert';
-import { type Peer, peerKey, type Scene } from '@acidify/cecilia-core/model/peer';
+import type { Peer, Scene } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { Notification, type NotificationConstructorOptions } from 'electron';
 
@@ -34,13 +34,13 @@ const mentionLabels = {
 const supportedPlatform = process.platform === 'darwin' || process.platform === 'win32' || process.platform === 'linux';
 
 /** Short, Windows-WinRT-safe (< 64 char) group identifier shared across notifications for the same conversation. */
-function groupIdOf(peer: Peer): string {
-  return `${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}`;
+function groupIdOf(peer: Peer, profileId: string | null): string {
+  return `${profileId ?? 'account'}-${peer.scene === 'group' ? 'g' : 'f'}-${peer.uin}`;
 }
 
 /** Short, Windows-WinRT-safe (< 64 char) notification identifier for one message seq. */
-function notificationIdOf(peer: Peer, seq: number): string {
-  return `${groupIdOf(peer)}-${seq}`;
+function notificationIdOf(peer: Peer, seq: number, profileId: string | null): string {
+  return `${groupIdOf(peer, profileId)}-${seq}`;
 }
 
 /** Short, Windows-WinRT-safe group identifier for friend/group request notifications. */
@@ -174,7 +174,7 @@ export class NotificationService {
   private handleAlertEvent(event: AccountAlertEvent) {
     if (this.disposed || !supportedPlatform) return;
     if (event.kind === 'dismiss') {
-      this.dismiss(event.dismiss.peer, event.dismiss.seq);
+      this.dismiss(event.dismiss.peer, event.dismiss.seq, event.profileId);
       return;
     }
     if (event.kind === 'dismiss-request') {
@@ -188,12 +188,16 @@ export class NotificationService {
     this.enqueueAlert(event.profileId, event.alert);
   }
 
+  private isViewing(profileId: string | null, peer: Peer) {
+    return profileId === this.accounts.getAccountsState().activeId && this.window.isViewingChat(peer);
+  }
+
   private enqueueAlert(profileId: string | null, alert: MessageAlert) {
     if (!Notification.isSupported()) return;
     if (!this.prefs.get().notifications.enabled) return;
-    if (this.window.isViewingChat(alert.peer)) return;
+    if (this.isViewing(profileId, alert.peer)) return;
 
-    const key = peerKey(alert.peer);
+    const key = groupIdOf(alert.peer, profileId);
     if (alert.mention !== undefined) {
       this.clearBurst(key);
       void this.dispatch(profileId, alert, 1);
@@ -227,7 +231,7 @@ export class NotificationService {
   }
 
   private async dispatch(profileId: string | null, alert: MessageAlert, count: number) {
-    const key = peerKey(alert.peer);
+    const key = groupIdOf(alert.peer, profileId);
     const flightKey = `${key}:${alert.seq}`;
     const generation = this.generation;
     const dismissGen = this.peerDismissGen.get(key) ?? 0;
@@ -255,14 +259,14 @@ export class NotificationService {
     }
 
     const { notifications: prefs } = this.prefs.get();
-    if (!prefs.enabled || this.window.isViewingChat(alert.peer)) return;
+    if (!prefs.enabled || this.isViewing(profileId, alert.peer)) return;
 
     const now = Date.now();
     const mentioned = alert.mention !== undefined;
     const peerCooldown = mentioned ? mentionSoundCooldownMs : normalSoundCooldownMs;
     const globalCooldown = mentioned ? globalSoundCooldownMs : globalNormalSoundCooldownMs;
     const lastSound = this.lastSoundAt.get(key) ?? 0;
-    // Stay silent while the window is focused: the user is already looking at Cecilia.
+    // Stay silent while the window is focused: the user is already looking at Primeranieve.
     const playSound =
       prefs.sound &&
       !this.window.isFocused() &&
@@ -274,20 +278,30 @@ export class NotificationService {
     }
 
     const raw = this.buildContent(alert, count, prefs.showPreview, !playSound);
-    const hooked = await this.extensions.runBeforeNotify({
-      alert,
-      count,
-      showPreview: prefs.showPreview,
-      title: raw.title,
-      body: raw.body,
-      silent: raw.silent,
-    });
-    if (!hooked || this.disposed || this.window.isViewingChat(alert.peer)) return;
+    const accountState = this.accounts.getAccountsState();
+    const owner = accountState.profiles.find((p) => p.id === profileId);
+    const background = profileId !== accountState.activeId;
+    if (background && (!accountState.mergeConversations || !owner)) return;
+    // Hooks run with the foreground account's permissions and must not see another profile's messages.
+    const hooked = background
+      ? raw
+      : await this.extensions.runBeforeNotify({
+          alert,
+          count,
+          showPreview: prefs.showPreview,
+          title: raw.title,
+          body: raw.body,
+          silent: raw.silent,
+        });
+    if (!hooked || this.disposed || generation !== this.generation || this.isViewing(profileId, alert.peer)) return;
 
     const options: NotificationConstructorOptions = {
-      id: notificationIdOf(alert.peer, alert.seq),
-      groupId: groupIdOf(alert.peer),
-      title: hooked.title,
+      id: notificationIdOf(alert.peer, alert.seq, profileId),
+      groupId: groupIdOf(alert.peer, profileId),
+      title:
+        prefs.showPreview && accountState.mergeConversations && owner && accountState.profiles.length > 1
+          ? `[${owner.nickname || owner.uin}] ${hooked.title}`
+          : hooked.title,
       body: process.platform === 'linux' ? escapeBodyMarkup(hooked.body) : hooked.body,
       silent: hooked.silent,
       ...(icon !== undefined ? { icon } : {}),
@@ -317,9 +331,14 @@ export class NotificationService {
 
     notification.on('click', () => {
       removeRef();
-      if (profileId !== null && this.accounts.getAccountsState().activeId !== profileId) return;
-      this.dismiss(alert.peer);
-      this.window.openChat(alert.peer);
+      const current = this.accounts.getAccountsState();
+      if (
+        profileId !== current.activeId &&
+        (!current.mergeConversations || !current.profiles.some((p) => p.id === profileId))
+      )
+        return;
+      this.dismiss(alert.peer, undefined, profileId);
+      this.window.openChat(alert.peer, profileId);
     });
     notification.on('close', removeRef);
     notification.on('failed', (_event, error) => {
@@ -570,8 +589,8 @@ export class NotificationService {
   }
 
   /** Dismisses delivered notifications for one recalled message seq, or the entire conversation when `seq` is omitted. */
-  dismiss(peer: Peer, seq?: number) {
-    const key = peerKey(peer);
+  dismiss(peer: Peer, seq?: number, profileId = this.accounts.getAccountsState().activeId) {
+    const key = groupIdOf(peer, profileId);
     if (seq !== undefined) {
       this.inFlight.delete(`${key}:${seq}`);
       const pending = this.bursts.get(key);
@@ -586,7 +605,7 @@ export class NotificationService {
         tracked.close();
       }
       if (process.platform === 'darwin') {
-        Notification.remove(notificationIdOf(peer, seq));
+        Notification.remove(notificationIdOf(peer, seq, profileId));
       }
       return;
     }
@@ -599,7 +618,7 @@ export class NotificationService {
       for (const notification of map.values()) notification.close();
     }
     if (process.platform === 'darwin') {
-      Notification.removeGroup(groupIdOf(peer));
+      Notification.removeGroup(groupIdOf(peer, profileId));
     }
   }
 

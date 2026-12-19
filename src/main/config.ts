@@ -1,8 +1,9 @@
+import { productName } from '@acidify/cecilia-core/model/product';
 import { app } from 'electron';
 
 import type { AccountConfig } from '#account/control.ts';
 
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 export type RemoteAccountConfig =
   | { kind: 'local' }
@@ -13,7 +14,7 @@ export interface AppConfig {
   version: string;
   /** Whether running from a packaged Electron app rather than a dev checkout. */
   packaged: boolean;
-  /** Where Cecilia keeps its files. */
+  /** Where Primeranieve keeps its files. */
   dirs: { data: string; logs: string; downloads: string };
   /** Built renderer files, served in production. */
   rendererDir: string;
@@ -24,7 +25,7 @@ export interface AppConfig {
   /** The built standalone pure-Node HTTP/2 server entry (used by dev remote mode). */
   serverEntry: string;
   account: Pick<AccountConfig, 'mock' | 'mockQuiet'>;
-  /** Account backend selection read once from environment switches (`CECILIA_REMOTE_URL` / `CECILIA_REMOTE_DEV`). */
+  /** Account backend selection read once from environment switches (`PRIMERANIEVE_REMOTE_URL` / `PRIMERANIEVE_REMOTE_DEV`). */
   remote: RemoteAccountConfig;
   /** Whether `--no-custom-css` was passed on the command line to bypass custom CSS for this session. */
   noCustomCss: boolean;
@@ -33,26 +34,26 @@ export interface AppConfig {
 }
 
 const env = process.env;
+const home = env.PRIMERANIEVE_HOME?.trim();
 
-/**
- * With CECILIA_HOME, everything (including Chromium's state) lives there, so a development instance does not touch
- * the installed app. Must run before anything touches userData.
- */
+/** Set both paths before the single-instance lock or Chromium sessions are created. */
 export function applyUserDataPath() {
-  if (env.CECILIA_HOME) app.setPath('userData', join(env.CECILIA_HOME, 'electron'));
+  const userData = home ? resolve(home, 'electron') : join(app.getPath('appData'), productName);
+  app.setPath('userData', userData);
+  app.setPath('sessionData', userData);
 }
 
 function loadRemoteConfig(): RemoteAccountConfig {
-  const remoteUrl = env.CECILIA_REMOTE_URL?.trim();
+  const remoteUrl = env.PRIMERANIEVE_REMOTE_URL?.trim();
   if (remoteUrl) {
     return {
       kind: 'remote',
       url: remoteUrl,
-      token: env.CECILIA_REMOTE_TOKEN?.trim() || undefined,
-      rejectUnauthorized: env.CECILIA_REMOTE_INSECURE === '1' ? false : undefined,
+      token: env.PRIMERANIEVE_REMOTE_TOKEN?.trim() || undefined,
+      rejectUnauthorized: env.PRIMERANIEVE_REMOTE_INSECURE === '1' ? false : undefined,
     };
   }
-  if (!app.isPackaged && env.CECILIA_REMOTE_DEV === '1') {
+  if (!app.isPackaged && env.PRIMERANIEVE_REMOTE_DEV === '1') {
     return { kind: 'remote-dev' };
   }
   return { kind: 'local' };
@@ -63,7 +64,7 @@ function loadRemoteConfig(): RemoteAccountConfig {
  * development switches come from the environment; how the account logs in is set in the app.
  */
 export function loadConfig(): AppConfig {
-  const base = env.CECILIA_HOME ?? app.getPath('userData');
+  const base = home ? resolve(home) : app.getPath('userData');
   return {
     version: app.getVersion(),
     packaged: app.isPackaged,
@@ -72,7 +73,7 @@ export function loadConfig(): AppConfig {
     rendererDevUrl: app.isPackaged ? undefined : env.ELECTRON_RENDERER_URL,
     accountEntry: join(import.meta.dirname, 'account.js'),
     serverEntry: join(import.meta.dirname, 'server.js'),
-    account: { mock: env.CECILIA_MOCK === '1', mockQuiet: env.CECILIA_MOCK_QUIET === '1' },
+    account: { mock: env.PRIMERANIEVE_MOCK === '1', mockQuiet: env.PRIMERANIEVE_MOCK_QUIET === '1' },
     remote: loadRemoteConfig(),
     noCustomCss: process.argv.includes('--no-custom-css'),
     noPlugins: process.argv.includes('--no-plugins'),

@@ -13,6 +13,7 @@ export type ChatUpdate =
   | { type: 'login'; state: LoginState }
   /** Whether post-online RegisterProxy info sync is currently running. */
   | { type: 'sync'; syncing: boolean }
+  | { type: 'inbox' }
   | { type: 'message'; message: ChatMessage }
   /** Non-live messages were synced into SQLite for these peers; cached history queries should refresh. */
   | { type: 'messages-synced'; peers: Peer[] }
@@ -62,6 +63,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
   const unsubscribe = [
     ctx.on('client/login', (state) => push({ type: 'login', state })),
     ctx.on('sync/state', ({ syncing }) => push({ type: 'sync', syncing })),
+    ctx.on('store/inbox', () => push({ type: 'inbox' })),
     ctx.on('store/message', (message) => push({ type: 'message', message })),
     ctx.on('store/messages-synced', ({ peers }) => push({ type: 'messages-synced', peers })),
     ctx.on('store/message-deleted', ({ peer, id }) => push({ type: 'message-deleted', peer, id })),

@@ -1,3 +1,5 @@
+import { productName, projectUrl } from '@acidify/cecilia-core/model/product';
+
 import type { AppConfig } from './config.ts';
 import { ShellContext } from './context.ts';
 import { bundledMainExtensions } from './extensions/index.ts';
@@ -23,8 +25,6 @@ import { WindowPlugin } from './plugins/window/index.ts';
 
 import { join } from 'node:path';
 
-const releaseRepoUrl = 'https://github.com/Wesley-Young/Cecilia';
-
 /**
  * The composition root of the main process: every plugin gets exactly the configuration it needs here. The kernel
  * orders them by what they inject, so the order below does not matter.
@@ -48,7 +48,7 @@ export function createShell(config: AppConfig): ShellContext {
   });
   ctx.install(NetworkPlugin);
   ctx.install(UpdaterPlugin, {
-    repoUrl: releaseRepoUrl,
+    repoUrl: projectUrl,
     currentVersion: config.version,
     packaged: config.packaged,
     mock: config.account.mock,
@@ -62,7 +62,7 @@ export function createShell(config: AppConfig): ShellContext {
     profilesDir,
     cacheDir: join(config.dirs.data, 'cache', 'plugins'),
     secretsDir,
-    userAgent: `Cecilia/${config.version}`,
+    userAgent: `${productName}/${config.version}`,
     noPlugins: config.noPlugins,
     bundled: bundledMainExtensions,
   });
@@ -95,7 +95,7 @@ export function createShell(config: AppConfig): ShellContext {
     facesDir,
     profilesDir,
     info: {
-      name: 'Cecilia',
+      name: productName,
       version: config.version,
       platform: process.platform,
       arch: process.arch,
@@ -109,7 +109,7 @@ export function createShell(config: AppConfig): ShellContext {
   ctx.install(MenuPlugin, {
     packaged: config.packaged,
     logsDir: config.dirs.logs,
-    repoUrl: releaseRepoUrl,
+    repoUrl: projectUrl,
   });
   ctx.install(TrayPlugin);
   ctx.install(NotificationsPlugin, {

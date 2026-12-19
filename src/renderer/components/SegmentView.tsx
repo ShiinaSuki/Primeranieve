@@ -565,10 +565,11 @@ export function VideoView({
   onRecall?: () => void;
 }) {
   const openVideo = useVideoViewer();
+  const login = useQuery(core.login.state.queryOptions());
   const url = useQuery(
     core.media.videoThumbnailUrl.queryOptions(
       { fileId: segment.fileId, ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}) },
-      { staleTime: imageUrlLifetime },
+      { staleTime: imageUrlLifetime, enabled: login.data?.kind === 'online' },
     ),
   );
   const imageRef = useRef<HTMLImageElement>(null);
@@ -576,7 +577,7 @@ export function VideoView({
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const src = url.data;
-  const failed = url.isError || (src !== undefined && src === broken);
+  const failed = url.isError || (!src && login.data?.kind === 'offline') || (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
   const { width, height } = fitVideo(segment.width, segment.height);
   const duration = videoDuration(segment.duration);
@@ -898,6 +899,7 @@ const isQuoteThumbnail = (segment: Segment): segment is QuoteThumbnailSegment =>
 
 /** A small square preview of the first picture or video in a quoted message. */
 function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
+  const login = useQuery(core.login.state.queryOptions());
   const imageUrl = useQuery({
     ...chatImageOptions(segment.type === 'image' ? segment.fileId : ''),
     enabled: segment.type === 'image',
@@ -912,14 +914,14 @@ function QuoteThumbnail({ segment }: { segment: QuoteThumbnailSegment }) {
         staleTime: imageUrlLifetime,
       },
     ),
-    enabled: segment.type === 'video',
+    enabled: segment.type === 'video' && login.data?.kind === 'online',
   });
   const src = segment.type === 'image' ? imageUrl.data : segment.type === 'video' ? videoUrl.data : segment.url;
   const [loaded, setLoaded] = useState<string>();
   const [broken, setBroken] = useState<string>();
   const failed =
     (segment.type === 'image' && imageUrl.isError) ||
-    (segment.type === 'video' && videoUrl.isError) ||
+    (segment.type === 'video' && (videoUrl.isError || (!src && login.data?.kind === 'offline'))) ||
     (src !== undefined && src === broken);
   const ready = src !== undefined && src === loaded && !failed;
   const showShimmer = useDelayedVisible(!ready && !failed, 160);

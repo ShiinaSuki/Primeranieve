@@ -17,6 +17,8 @@ import {
   pluginApiVersion,
 } from '@acidify/cecilia-plugin-sdk';
 
+import { productName } from './product.ts';
+
 export {
   type ExtensionCacheCategory,
   type ExtensionEvent,
@@ -76,6 +78,7 @@ export interface ExternalPluginInstallPreview {
 export const maxPluginZipFileBytes = 32 * 1024 * 1024;
 
 export const essentialExtensionIds = {
+  inbox: 'primeranieve.essential.inbox',
   chatSearch: 'cecilia.essential.chat-search',
   groupMembers: 'cecilia.essential.group-members',
   groupAnnouncements: 'cecilia.essential.group-announcements',
@@ -108,13 +111,24 @@ export const bundledExtensionIds = {
 export type BundledExtensionId = (typeof bundledExtensionIds)[keyof typeof bundledExtensionIds];
 
 /** Default custom summary text used when the image-summary extension is enabled. */
-export const defaultCustomImageSummary = '[发自我的 Cecilia]';
+export const defaultCustomImageSummary = `[发自我的 ${productName}]`;
 
 export const essentialExtensionManifests: readonly ExtensionManifest[] = [
   {
     id: essentialExtensionIds.collections,
     name: 'QQ 收藏',
     description: '在聊天中快捷收藏消息，并通过命令面板直达 QQ 收藏与空间',
+    version: '1.0.0',
+    source: 'bundled',
+    essential: true,
+    toggleable: false,
+    defaultEnabled: true,
+    permissions: [],
+  },
+  {
+    id: essentialExtensionIds.inbox,
+    name: '消息收件箱',
+    description: '从消息菜单创建待办和提醒',
     version: '1.0.0',
     source: 'bundled',
     essential: true,

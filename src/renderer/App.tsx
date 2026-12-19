@@ -1,8 +1,9 @@
+import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Spinner, Toast, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
 import { RotateCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
 import { backendConnectionLabels, RemoteBackendDialog } from '@/components/BackendCard';
@@ -13,13 +14,23 @@ import { PeerAvatarModeProvider } from '@/components/PeerAvatar';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
-import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
+import { applyDownloadUpdate, applySessionEvent, applyUpdate, resetAccountCache } from '@/lib/cache';
+import { draftScope } from '@/lib/drafts';
 import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
 import { syncExtensionsState } from '@/lib/extensions/host';
 import { applyImageCacheProgress, clearImageCacheProgress } from '@/lib/image-cache';
 import { useKeybindingAction, useKeybindingDispatcher } from '@/lib/keybindings';
 import { hasCustomWindowControls, isMac } from '@/lib/preferences';
-import { core, errorMessage, onCorePortReconnect, queryClient, type ShellOutputs, shell, shellClient } from '@/lib/rpc';
+import {
+  core,
+  errorMessage,
+  onCorePortReconnect,
+  queryClient,
+  type ShellOutputs,
+  shell,
+  shellClient,
+  usePortProfile,
+} from '@/lib/rpc';
 import { reloadAppearanceStylesheet } from '@/lib/theme';
 import { clearActiveUploads } from '@/lib/upload';
 import { clearVideoCache } from '@/lib/video-cache';
@@ -39,7 +50,10 @@ export default function App() {
   const seenCustomCssNotice = useRef<number | null>(null);
   const [editingRemoteRecovery, setEditingRemoteRecovery] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const connectedProfile = usePortProfile();
+  const rememberedChats = useRef(new Map<string, Peer>());
   useEffect(() => onCorePortReconnect(resetAccountCache), []);
+  useSubscription(shell.accounts.sessionUpdates.subscriptionOptions(undefined, { onData: applySessionEvent }));
   useSubscription(core.updates.subscriptionOptions(undefined, { onData: applyUpdate }));
   useSubscription(
     shell.extensions.stateUpdates.subscriptionOptions(undefined, {
@@ -138,8 +152,38 @@ export default function App() {
   }, [state]);
   const list = conversations.data;
   const accountState = accounts.data;
+  const switchProfile = useMutation({
+    ...shell.accounts.switch.mutationOptions(),
+    onSuccess: (next) => queryClient.setQueryData(shell.accounts.state.queryKey(), next),
+    onError: (error) => toast.danger(errorMessage(error)),
+  });
+  const { mutate: activate, isPending: switching } = switchProfile;
+  const switchAccount = useCallback(
+    (id: string, peer?: Peer) => {
+      if (switching || id === accountState?.activeId) return;
+      const key = draftScope(backendState, id);
+      const previous = rememberedChats.current.get(key);
+      if (peer) rememberedChats.current.set(key, peer);
+      activate(
+        { id },
+        {
+          onError: () => {
+            if (previous) rememberedChats.current.set(key, previous);
+            else rememberedChats.current.delete(key);
+          },
+        },
+      );
+    },
+    [switching, activate, backendState, accountState?.activeId],
+  );
   const restoredReady = !isMac || restored.data !== undefined;
-  const ready = state !== undefined && list !== undefined && accountState !== undefined && restoredReady;
+  const ready =
+    backendState !== undefined &&
+    state !== undefined &&
+    list !== undefined &&
+    accountState !== undefined &&
+    connectedProfile === accountState.activeId &&
+    restoredReady;
   const remoteColdStartFailed = !ready && backendState?.mode === 'remote' && (login.isError || conversations.isError);
 
   // When the remote HTTP/2 session recovers after a cold-start failure, re-query initial state automatically.
@@ -167,7 +211,20 @@ export default function App() {
   else if (showMain) hadLoginScreen.current = false;
   // Keep LoginView's shell mounted while switching backends or accounts so the corner Tabs animation never remounts.
   const keepLoginShell = !ready && !remoteColdStartFailed && hadLoginScreen.current;
-  const profileKey = `${backendState?.mode ?? 'local'}:${accountState?.activeId ?? 'none'}`;
+  const profileKey = draftScope(backendState, accountState?.activeId ?? 'none');
+
+  const rememberChat = useCallback(
+    (peer?: Peer) => {
+      if (peer) rememberedChats.current.set(profileKey, peer);
+      else rememberedChats.current.delete(profileKey);
+    },
+    [profileKey],
+  );
+  useEffect(() => {
+    if (!accountState || !backendState) return;
+    const available = new Set(accountState.profiles.map((p) => draftScope(backendState, p.id)));
+    for (const key of rememberedChats.current.keys()) if (!available.has(key)) rememberedChats.current.delete(key);
+  }, [accountState, backendState]);
 
   // Reaching the login screen invalidates any remembered conversation and releases cached voice/video media.
   useEffect(() => {
@@ -190,7 +247,7 @@ export default function App() {
                 <div className="app-drag h-10 shrink-0" />
                 <div className="flex min-h-0 flex-1 flex-col items-center justify-between overflow-y-auto px-6 pb-6">
                   <div className="my-auto flex w-full max-w-sm flex-col items-center gap-5 rounded-2xl border border-separator bg-surface p-6 text-center">
-                    <AppLogo size="lg" className="shadow-sm" />
+                    <AppLogo size="lg" />
                     <div className="flex w-full flex-col gap-1.5">
                       <h1 className="font-semibold text-lg">无法连接远端服务</h1>
                       {backendState.url && (
@@ -251,7 +308,16 @@ export default function App() {
                 <Spinner />
               </div>
             ) : showMain ? (
-              <MainView key={profileKey} state={state} conversations={list} initialChat={restored.data ?? undefined} />
+              <MainView
+                key={profileKey}
+                profileKey={profileKey}
+                state={state}
+                conversations={list}
+                initialChat={rememberedChats.current.get(profileKey) ?? restored.data ?? undefined}
+                onRememberChat={rememberChat}
+                onSwitchAccount={switchAccount}
+                switchingAccount={switching}
+              />
             ) : (
               <LoginView state={state} profileKey={profileKey} />
             )}

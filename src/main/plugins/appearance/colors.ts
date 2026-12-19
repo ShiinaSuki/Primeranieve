@@ -285,8 +285,8 @@ export function tintedBackground(hue: number, mode: Mode): string {
   return oklchToHex([surfaceLadder[mode].background, tintChroma[mode].background, hue]);
 }
 
-/** Window background before the page paints: the page background in light mode, the surface in dark mode. */
-const neutralWindowBackground = { light: '#f5f5f5', dark: '#18181b' };
+/** Keep the default page, settings preview and native window on the same palette. */
+const neutralBackground = { light: '#f5f8fc', dark: '#141923' } satisfies Record<Mode, string>;
 const windowBackgroundToken = { light: 'background', dark: 'surface' } as const satisfies Record<string, SurfaceToken>;
 
 /** The system font stack lives in `styles.css`; an empty preference falls back to it. */
@@ -330,12 +330,6 @@ function paletteOf(prefs: AppearancePrefs, mode: Mode): Palette | undefined {
   return themes.get(choice);
 }
 
-/** HeroUI's own page background, which a mode shows while neutral. */
-const neutralBackground = {
-  light: 'oklch(0.9702 0 0)',
-  dark: 'oklch(0.12 0.005 285.823)',
-} satisfies Record<Mode, string>;
-
 /** The page background of one mode when tinted with the current accent hue. */
 function accentTintedBackground(input: AppearanceInput, mode: Mode): string {
   return css([surfaceLadder[mode].background, tintChroma[mode].background, ownAccent(input).light[2]]);
@@ -346,7 +340,12 @@ function modeSurfaces(input: AppearanceInput, mode: Mode): Partial<Record<Surfac
   const choice = themeChoiceOf(input.prefs, mode);
   const palette = paletteOf(input.prefs, mode);
   if (palette) return themeSurfaces(palette);
-  if (choice === defaultTheme || choice !== tintedTheme) return {};
+  if (choice === defaultTheme) {
+    if (mode === 'dark')
+      return themeSurfaces({ dark: true, background: neutralBackground.dark, foreground: '#f1f5fb' });
+    return { background: neutralBackground.light, default: '#e9eef5', separator: '#e1e7ef', muted: '#607087' };
+  }
+  if (choice !== tintedTheme) return {};
   // Following the accent keeps HeroUI's ladder and only gives it the accent's hue.
   const hue = ownAccent(input).light[2];
   const ladder = surfaceLadder[mode];
@@ -388,7 +387,7 @@ export function appearanceCss(input: AppearanceInput): string {
     root[`--accent-${name}-dark`] = darkTokens.color;
     root[`--accent-${name}-dark-foreground`] = darkTokens.foreground;
   }
-  // The theme lists preview Cecilia's neutral, accent-tinted, and clamped custom surfaces per mode.
+  // The theme lists preview Primeranieve's neutral, accent-tinted, and clamped custom surfaces per mode.
   for (const mode of modes) {
     root[`--cecilia-${mode}-default-bg`] = neutralBackground[mode];
     root[`--cecilia-${mode}-tinted-bg`] = accentTintedBackground(input, mode);
@@ -433,6 +432,6 @@ export function windowBackground(input: AppearanceInput, dark: boolean): string 
   const token = windowBackgroundToken[mode];
   const palette = paletteOf(input.prefs, mode);
   if (palette) return themeSurfaces(palette)[token];
-  if (themeChoiceOf(input.prefs, mode) !== tintedTheme) return neutralWindowBackground[mode];
+  if (themeChoiceOf(input.prefs, mode) !== tintedTheme) return neutralBackground[mode];
   return oklchToHex([surfaceLadder[mode][token], tintChroma[mode][token], ownAccent(input).light[2]]);
 }

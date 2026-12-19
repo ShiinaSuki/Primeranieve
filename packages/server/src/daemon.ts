@@ -1,7 +1,10 @@
 import { bundledAppInfoOptions } from '@acidify/cecilia-core/acidify/app-info';
 import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
 import { createAccount } from '@acidify/cecilia-core/app';
+import { ChatClient } from '@acidify/cecilia-core/client';
 import type { ChatContext } from '@acidify/cecilia-core/context';
+import { SessionFeed } from '@acidify/cecilia-core/model/account-sessions';
+import { productName } from '@acidify/cecilia-core/model/product';
 import type { AccountConfig, AccountSettings } from '@acidify/cecilia-core/model/settings';
 import { type AccountsState, type AddAccountInput, ProfileStore, profileIdOf } from '@acidify/cecilia-core/profiles';
 import { trackAccountAlerts, trackAccountStatus } from '@acidify/cecilia-core/status';
@@ -18,6 +21,7 @@ import {
   encodeControlFrame,
   h2ControlAddAccountPath,
   h2ControlEventsPath,
+  h2ControlMergeAccountsPath,
   h2ControlRemoveAccountPath,
   h2ControlStatePath,
   h2ControlSwitchAccountPath,
@@ -66,7 +70,7 @@ export interface CeciliaDaemonOptions {
   /** Run in mock mode instead of real QQ accounts (requires `loadMockClient` in dev builds). */
   mock: boolean;
   /** Optional lazy loader for `MockPlugin` so standalone production bundles never import `mock` or `silk-wasm`. */
-  loadMockClient?: (() => Promise<(ctx: ChatContext) => void>) | undefined;
+  loadMockClient?: ((profileId: string | null) => Promise<(ctx: ChatContext) => void>) | undefined;
 }
 
 class ControlError extends Error {
@@ -194,7 +198,7 @@ function readStreamBody(stream: http2.ServerHttp2Stream, maxBytes: number): Prom
 }
 
 /**
- * Pure-Node standalone Cecilia account daemon: hosts multi-account profiles (`ProfileStore`), runs the active
+ * Pure-Node standalone Primeranieve account daemon: hosts multi-account profiles (`ProfileStore`), runs the active
  * `ChatContext` in-process with `FileSecrets`, and serves both Core RPC and control-plane endpoints over a single
  * multiplexed HTTP/2 server.
  */
@@ -213,8 +217,11 @@ export class CeciliaDaemon {
   private coreHandler: H2CoreHandler | undefined;
   private activeContext: ChatContext | undefined;
   private activeUpdates: UpdatesBuffer | undefined;
-  private stopStatusTracker: (() => void) | undefined;
-  private stopAlertTracker: (() => void) | undefined;
+  private readonly feed = new SessionFeed();
+  private readonly running = new Map<
+    string | null,
+    { ctx: ChatContext; status: AccountStatus; dispose: () => Promise<void> }
+  >();
 
   private status: AccountStatus = { login: 'logged-out', unread: 0 };
   private readonly controlStreams = new Set<{
@@ -248,6 +255,7 @@ export class CeciliaDaemon {
       getTarget: () => {
         if (!this.activeContext) return null;
         return {
+          profileId: this.profiles?.activeId ?? null,
           router: this.activeContext.resolve(CoreRpc).router,
           updates: this.activeUpdates,
         };
@@ -258,7 +266,10 @@ export class CeciliaDaemon {
       onError: (error, path) => this.logger.error(`RPC ${path} failed`, error),
     });
 
+    this.feed.setEnabled(this.profiles.merged);
+    this.feed.listen((event) => this.broadcastControl({ kind: 'sessions', event }));
     await this.startActiveAccount();
+    await this.startOtherAccounts();
 
     const server = this.options.tls
       ? http2.createSecureServer({ cert: this.options.tls.cert, key: this.options.tls.key })
@@ -287,14 +298,14 @@ export class CeciliaDaemon {
     const scheme = this.options.tls ? 'https' : 'http';
     const hostForUrl = address.address.includes(':') ? `[${address.address}]` : address.address;
     const url = `${scheme}://${hostForUrl}:${address.port}`;
-    this.logger.info(`Cecilia HTTP/2 daemon listening on ${url} (mock=${this.options.mock})`);
+    this.logger.info(`${productName} HTTP/2 daemon listening on ${url} (mock=${this.options.mock})`);
     return { url, host: address.address, port: address.port };
   }
 
   async stop(): Promise<void> {
     if (this.stopping) return;
     this.stopping = true;
-    this.logger.info('Stopping Cecilia HTTP/2 daemon');
+    this.logger.info(`Stopping ${productName} HTTP/2 daemon`);
 
     this.coreHandler?.closeSubscriptions();
     for (const entry of this.controlStreams) {
@@ -317,7 +328,8 @@ export class CeciliaDaemon {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
 
-    await this.stopActiveAccount();
+    this.detachActive();
+    await Promise.all([...this.running.keys()].map((id) => this.stopProfile(id)));
     await this.profiles?.flush();
   }
 
@@ -349,9 +361,9 @@ export class CeciliaDaemon {
     }
   }
 
-  private async startActiveAccount(initialSettings?: AccountSettings) {
-    if (!this.profiles || !this.masterKey) return;
-    const { profileId, profileDir } = this.profiles.resolveActiveTarget();
+  private async startProfile(profileId: string | null, initialSettings?: AccountSettings) {
+    if (!this.profiles || !this.masterKey || this.stopping || this.running.has(profileId)) return;
+    const profileDir = profileId ? this.profiles.profileDirOf(profileId) : null;
     if (profileDir) mkdirSync(profileDir, { recursive: true });
 
     const secrets = new FileSecrets(profileDir ? join(profileDir, 'secrets') : null, this.masterKey);
@@ -367,70 +379,127 @@ export class CeciliaDaemon {
       if (!this.options.loadMockClient) {
         throw new Error('Mock mode is not bundled in standalone server builds');
       }
-      installClient = await this.options.loadMockClient();
+      installClient = await this.options.loadMockClient(profileId);
     }
 
     const ctx = createAccount(config, secrets, installClient);
     ctx.install(RpcPlugin);
     ctx.logBus.on('log', (msg) => this.writeKernelLog(msg));
-    await ctx.start();
+    try {
+      await ctx.start();
+    } catch (error) {
+      await ctx.stop().catch(() => undefined);
+      throw error;
+    }
     if (this.stopping) {
       await ctx.stop();
       return;
     }
 
-    this.activeContext = ctx;
-    this.activeUpdates = new UpdatesBuffer(ctx);
-    this.stopStatusTracker = await trackAccountStatus(ctx, (status) => {
-      if (this.activeContext !== ctx) return;
-      this.setStatus(status);
-      if (
-        profileId &&
-        status.login === 'online' &&
-        status.nickname &&
-        status.uin !== undefined &&
-        this.profiles?.updateNickname(profileId, status.uin, status.nickname)
-      ) {
-        this.emitAccounts();
-      }
-    });
-    this.stopAlertTracker = trackAccountAlerts(ctx, {
+    const slot = {
+      ctx,
+      status: { login: 'logged-out', unread: 0 } as AccountStatus,
+      dispose: async () => {
+        offStatus();
+        offAlerts();
+        await ctx.stop();
+      },
+    };
+    const offStatus = await trackAccountStatus(
+      ctx,
+      (status) => {
+        slot.status = status;
+        this.feed.change(profileId, { kind: 'status', status });
+        if (this.activeContext === ctx) this.setStatus(status);
+        if (
+          profileId &&
+          status.login === 'online' &&
+          status.nickname &&
+          status.uin !== undefined &&
+          this.profiles?.updateNickname(profileId, status.uin, status.nickname) &&
+          !this.transitioning
+        )
+          this.emitAccounts();
+      },
+      (change) => this.feed.change(profileId, change),
+    );
+    const offAlerts = trackAccountAlerts(ctx, {
       onAlert: (alert) => {
-        if (this.activeContext !== ctx) return;
-        this.broadcastControl({ kind: 'alert', alert });
+        if (this.activeContext === ctx || this.profiles?.merged)
+          this.broadcastControl({ kind: 'alert', profileId, alert });
       },
       onDismiss: (dismiss) => {
-        if (this.activeContext !== ctx) return;
-        this.broadcastControl({ kind: 'alert-dismiss', dismiss });
+        if (this.activeContext === ctx || this.profiles?.merged)
+          this.broadcastControl({ kind: 'alert-dismiss', profileId, dismiss });
       },
       onRequestAlert: (alert) => {
-        if (this.activeContext !== ctx) return;
-        this.broadcastControl({ kind: 'request-alert', alert });
+        if (this.activeContext === ctx) this.broadcastControl({ kind: 'request-alert', alert });
       },
       onRequestDismiss: (dismiss) => {
-        if (this.activeContext !== ctx) return;
-        this.broadcastControl({ kind: 'request-alert-dismiss', dismiss });
+        if (this.activeContext === ctx) this.broadcastControl({ kind: 'request-alert-dismiss', dismiss });
       },
     });
-    this.logger.info(`Active account ready (${profileId ?? 'unconfigured'})`);
+    this.running.set(profileId, slot);
   }
 
-  private async stopActiveAccount() {
+  private async startActiveAccount(initialSettings?: AccountSettings) {
+    if (!this.profiles) return;
+    const id = this.profiles.activeId;
+    await this.startProfile(id, initialSettings);
+    const slot = this.running.get(id);
+    if (!slot) return;
+    this.activeContext = slot.ctx;
+    this.activeUpdates = new UpdatesBuffer(slot.ctx);
+    this.setStatus(slot.status);
+  }
+
+  private async startOtherAccounts() {
+    if (!this.profiles?.merged) return;
+    for (const { id } of this.profiles.getState().profiles) {
+      if (this.stopping) return;
+      if (id === this.profiles.activeId || this.running.has(id)) continue;
+      await this.startProfile(id).catch((error: unknown) =>
+        this.logger.error('Background account could not start', error),
+      );
+    }
+  }
+
+  private detachActive() {
     this.coreHandler?.closeSubscriptions();
-    this.stopStatusTracker?.();
-    this.stopStatusTracker = undefined;
-    this.stopAlertTracker?.();
-    this.stopAlertTracker = undefined;
     this.activeUpdates?.dispose();
     this.activeUpdates = undefined;
-    const ctx = this.activeContext;
     this.activeContext = undefined;
     this.setStatus({ login: 'logged-out', unread: 0 });
-    if (ctx) {
-      await ctx.stop().catch((error: unknown) => {
-        this.logger.error('Failed to stop active account cleanly', error);
-      });
-    }
+  }
+
+  private async stopProfile(id: string | null) {
+    const slot = this.running.get(id);
+    if (!slot) return;
+    this.running.delete(id);
+    this.feed.change(id, { kind: 'remove' });
+    await slot.dispose().catch((error: unknown) => this.logger.error('Failed to stop account cleanly', error));
+  }
+
+  private async leaveActive() {
+    this.detachActive();
+    if (!this.profiles?.merged || this.profiles.activeId === null)
+      await this.stopProfile(this.profiles?.activeId ?? null);
+  }
+
+  private async setMerged(merged: boolean): Promise<AccountsState> {
+    if (typeof merged !== 'boolean') throw new ControlError('BAD_REQUEST', '无效的合并会话设置');
+    return this.runTransition(async () => {
+      if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
+      await this.profiles.setMerged(merged);
+      this.feed.setEnabled(merged);
+      if (merged) await this.startOtherAccounts();
+      else
+        await Promise.all(
+          [...this.running.keys()].filter((id) => id !== this.profiles?.activeId).map((id) => this.stopProfile(id)),
+        );
+      this.emitAccounts();
+      return this.getAccountsState();
+    });
   }
 
   private async addAccount(input: AddAccountInput): Promise<AccountsState> {
@@ -448,17 +517,23 @@ export class CeciliaDaemon {
       if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
       if (this.profiles.has(id)) throw new ControlError('CONFLICT', '该 QQ 号已添加，请直接切换');
 
-      await this.stopActiveAccount();
-      const initialSettings = this.profiles.resolveInitialSettings(input);
+      const key = this.masterKey;
+      if (!key) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
+      const initialSettings = await this.profiles.resolveInitialSettings(
+        input,
+        (dir) => new FileSecrets(join(dir, 'secrets'), key),
+      );
+      await this.leaveActive();
       await this.profiles.add(input.uin);
       await this.startActiveAccount(initialSettings);
+      const client = this.activeContext?.resolve(ChatClient);
+      if (input.requestQr === true && client?.loginState.kind === 'idle') void client.login();
       this.emitAccounts();
       return this.getAccountsState();
     });
   }
 
   private async switchAccount(id: string): Promise<AccountsState> {
-    if (this.options.mock) throw new ControlError('BAD_REQUEST', '模拟模式不支持切换账号');
     if (!this.profiles) throw new ControlError('PRECONDITION_FAILED', '服务尚未就绪');
     if (!this.profiles.has(id)) throw new ControlError('NOT_FOUND', '账号不存在');
     if (this.profiles.activeId === id) return this.getAccountsState();
@@ -467,7 +542,8 @@ export class CeciliaDaemon {
       if (!this.profiles?.has(id)) throw new ControlError('NOT_FOUND', '账号不存在');
       if (this.profiles.activeId === id) return this.getAccountsState();
 
-      await this.stopActiveAccount();
+      if (this.profiles.merged) await this.startProfile(id);
+      await this.leaveActive();
       await this.profiles.activate(id);
       await this.startActiveAccount();
       this.emitAccounts();
@@ -483,7 +559,8 @@ export class CeciliaDaemon {
     return this.runTransition(async () => {
       if (!this.profiles?.has(id)) throw new ControlError('NOT_FOUND', '账号不存在');
       const wasActive = this.profiles.activeId === id;
-      if (wasActive) await this.stopActiveAccount();
+      if (wasActive) this.detachActive();
+      await this.stopProfile(id);
 
       await this.profiles.remove(id);
 
@@ -503,6 +580,7 @@ export class CeciliaDaemon {
       path !== h2ControlAddAccountPath &&
       path !== h2ControlSwitchAccountPath &&
       path !== h2ControlRemoveAccountPath &&
+      path !== h2ControlMergeAccountsPath &&
       path !== h2ControlEventsPath
     ) {
       sendJson(stream, 404, { error: 'Not Found' });
@@ -566,7 +644,9 @@ export class CeciliaDaemon {
       const body = await readStreamBody(stream, maxH2FrameBytes);
       const input = decodeCbor(body);
       let data: AccountsState;
-      if (path === h2ControlAddAccountPath) {
+      if (path === h2ControlMergeAccountsPath) {
+        data = await this.setMerged((input as { merged: boolean })?.merged);
+      } else if (path === h2ControlAddAccountPath) {
         data = await this.addAccount(input as ControlAddAccountPayload);
       } else if (path === h2ControlSwitchAccountPath) {
         data = await this.switchAccount((input as ControlAccountIdPayload).id);
@@ -635,5 +715,6 @@ export class CeciliaDaemon {
       protocolVersion: h2ProtocolVersion,
       serverVersion: this.appVersion,
     });
+    write({ kind: 'sessions', event: this.feed.snapshot() });
   }
 }

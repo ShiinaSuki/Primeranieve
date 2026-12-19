@@ -21,6 +21,7 @@ import {
   useLazyFacePreview,
   useVisibilityObserver,
 } from '@/components/FacePicker';
+import PickerGrid from '@/components/PickerGrid';
 import {
   defaultQuickReactions,
   type EmojiReactionItem,
@@ -50,7 +51,7 @@ function FaceReactionCell({
   observe: ObserveVisibility;
   onPick: (code: string, type: number) => void;
 }) {
-  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.detail, false, observe);
   return (
     <button
       ref={elementRef}
@@ -123,6 +124,7 @@ function QuickOnDemandFaceReactionCell({
   if (!detail && !isPending) return null;
   const label = detail ? faceLabel(detail) : `表情 ${faceId}`;
   const item: FaceItem = {
+    detail,
     faceId,
     label,
     summary: detail ? faceSummary(detail) : '[表情]',
@@ -366,7 +368,7 @@ export default function ReactionPicker({
             onKeyDown={(event) => {
               if (scrollRoot) moveGridFocus(event, scrollRoot, searchRef.current, columns);
             }}
-            className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+            className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
             {!searching && quickItems.length > 0 && (
               <>
@@ -430,8 +432,14 @@ export default function ReactionPicker({
                   </div>
                 )
               ) : (
-                <div data-face-grid className={gridClass}>
-                  {filteredFaces.map((item) => (
+                <PickerGrid
+                  items={filteredFaces}
+                  columns={columns}
+                  gridClass={gridClass}
+                  rowSize={38}
+                  scrollRoot={scrollRoot}
+                >
+                  {(item) => (
                     <FaceReactionCell
                       key={item.faceId}
                       item={item}
@@ -439,24 +447,30 @@ export default function ReactionPicker({
                       observe={observe}
                       onPick={pick}
                     />
-                  ))}
-                </div>
+                  )}
+                </PickerGrid>
               )
             ) : filteredEmojis.length === 0 ? (
               <div className="flex h-32 items-center justify-center px-4 text-center text-muted text-xs">
                 没有找到 Emoji
               </div>
             ) : (
-              <div data-face-grid className={gridClass}>
-                {filteredEmojis.map((item) => (
+              <PickerGrid
+                items={filteredEmojis}
+                columns={columns}
+                gridClass={gridClass}
+                rowSize={38}
+                scrollRoot={scrollRoot}
+              >
+                {(item) => (
                   <EmojiReactionCell
                     key={item.code}
                     item={item}
                     added={addedKeys.has(reactionKey(item.code, reactionTypeEmoji))}
                     onPick={pick}
                   />
-                ))}
-              </div>
+                )}
+              </PickerGrid>
             )}
           </div>
         </Popover.Dialog>

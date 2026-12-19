@@ -61,4 +61,4 @@ for (const pkgName of rootExternals) {
   stagePackage(pkgName, serverDir);
 }
 
-console.log(`Staged cecilia-server into ${targetDir} (${[...staged.keys()].join(', ')})`);
+console.log(`Staged primeranieve-server into ${targetDir} (${[...staged.keys()].join(', ')})`);

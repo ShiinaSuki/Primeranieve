@@ -21,12 +21,12 @@ function MemberToggle({ group, isOpen, onToggle }: { group: number; isOpen: bool
       aria-expanded={isOpen}
       aria-label={count !== undefined ? `${action}（${count} 位成员）` : action}
       onPress={onToggle}
-      className={`app-no-drag h-9 shrink-0 gap-1 rounded-full px-2.5 text-sm leading-none tabular-nums md:h-8 ${
+      className={`app-no-drag h-9 shrink-0 gap-1 max-[820px]:size-9 max-[820px]:min-w-0 max-[820px]:px-0 rounded-full px-2.5 text-sm leading-none tabular-nums md:h-8 ${
         isOpen ? 'bg-accent-soft text-accent-soft-foreground' : 'text-muted hover:text-foreground'
       }`}
     >
       <Users className="size-3.5 shrink-0" aria-hidden="true" />
-      {count !== undefined && <span>{count}</span>}
+      {count !== undefined && <span className="max-[820px]:hidden">{count}</span>}
     </Button>
   );
 }

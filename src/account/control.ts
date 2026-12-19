@@ -2,6 +2,7 @@
 // does not go through here: each window gets its own MessagePort, handed over with a `connect` message.
 
 import type { AppErrorKind } from '@acidify/cecilia-core/errors';
+import type { ConversationChange } from '@acidify/cecilia-core/model/account-sessions';
 import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import type { AccountConfig, AppInfoOption } from '@acidify/cecilia-core/model/settings';
@@ -57,6 +58,7 @@ export type AccountMessage =
   | { type: 'ready'; appInfoOptions: AppInfoOption[] }
   | { type: 'failed'; error: string }
   | { type: 'log'; log: ForwardedLog }
+  | { type: 'conversation'; change: ConversationChange }
   | { type: 'status'; status: AccountStatus }
   | { type: 'alert'; alert: MessageAlert }
   | { type: 'alert-dismiss'; dismiss: AlertDismiss }

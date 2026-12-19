@@ -40,7 +40,7 @@ export const accentColorLabels = {
   custom: '自定义',
 } satisfies Record<AccentColor, string>;
 
-/** A built-in color theme as the settings list it; `default`, `tinted`, and `custom` stand for Cecilia's own surface modes. */
+/** A built-in color theme as the settings list it; `default`, `tinted`, and `custom` stand for Primeranieve's own surface modes. */
 export type ThemeSummary = ShellOutputs['system']['themes'][number];
 
 export const defaultTheme = 'default';

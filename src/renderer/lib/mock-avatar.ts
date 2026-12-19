@@ -62,7 +62,6 @@ export function mockAvatarUrl(peer: Peer, name: string): string {
   if (existing) return existing;
 
   const [from, to] = paletteFor(peer);
-  const isSelf = peer.scene === 'friend' && peer.uin === 10000;
   const isFlagshipGroup = peer.scene === 'group' && peer.uin === 20001;
 
   const backdrop =
@@ -74,11 +73,9 @@ export function mockAvatarUrl(peer: Peer, name: string): string {
   // centered across CoreText (macOS PingFang SC) and DirectWrite without drifting downward.
   const fontSize = isAscii ? 56 : 52;
   const dy = isAscii ? '0.355em' : '0.365em';
-  const emblem = isSelf
-    ? '<path d="M64 28 L72 56 L100 64 L72 72 L64 100 L56 72 L28 64 L56 56 Z" fill="#ffffff" fill-opacity="0.96"/>'
-    : isFlagshipGroup
-      ? '<rect x="34" y="34" width="60" height="60" rx="18" fill="#ffffff" fill-opacity="0.18"/><path d="M64 38 L70.5 57.5 L90 64 L70.5 70.5 L64 90 L57.5 70.5 L38 64 L57.5 57.5 Z" fill="#ffffff" fill-opacity="0.96"/>'
-      : `<text x="64" y="64" dy="${dy}" text-anchor="middle" fill="#ffffff" fill-opacity="0.96" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans', 'Segoe UI', sans-serif" font-size="${fontSize}" font-weight="600">${escapeXml(glyph)}</text>`;
+  const emblem = isFlagshipGroup
+    ? '<rect x="34" y="34" width="60" height="60" rx="18" fill="#ffffff" fill-opacity="0.18"/><path d="M64 38 L70.5 57.5 L90 64 L70.5 70.5 L64 90 L57.5 70.5 L38 64 L57.5 57.5 Z" fill="#ffffff" fill-opacity="0.96"/>'
+    : `<text x="64" y="64" dy="${dy}" text-anchor="middle" fill="#ffffff" fill-opacity="0.96" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans', 'Segoe UI', sans-serif" font-size="${fontSize}" font-weight="600">${escapeXml(glyph)}</text>`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${from}"/><stop offset="100%" stop-color="${to}"/></linearGradient></defs><rect width="128" height="128" fill="url(#g)"/>${backdrop}${emblem}</svg>`;
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;

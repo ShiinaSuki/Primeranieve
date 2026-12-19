@@ -209,7 +209,7 @@ export class MenuService {
           { label: '打开日志目录', click: () => void shell.openPath(this.options.logsDir) },
           { type: 'separator' },
           { label: 'GitHub 仓库', click: () => void shell.openExternal(this.options.repoUrl) },
-          { label: '问题反馈', click: () => void shell.openExternal(`${this.options.repoUrl}/issues`) },
+          { label: '版本下载', click: () => void shell.openExternal(`${this.options.repoUrl}/releases`) },
         ],
       },
     ];

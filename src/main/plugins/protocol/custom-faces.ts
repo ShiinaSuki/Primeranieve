@@ -10,7 +10,7 @@ const contentTypes: Record<string, string> = {
   tiff: 'image/tiff',
 };
 
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 const safeFile = /^[0-9a-f]{24}\.(png|jpeg|gif|webp|bmp|tiff)$/;
 const notFound = () => new Response('Not Found', { status: 404 });
 

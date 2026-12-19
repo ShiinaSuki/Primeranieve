@@ -54,14 +54,14 @@ function parseTargetUrl(raw: string | null): URL | null {
 }
 
 export interface CollectionMediaHandler {
-  /** Handles `app://cecilia/collection-media?url=...` protocol requests. */
+  /** Handles `app://primeranieve/collection-media?url=...` protocol requests. */
   handle: (request: Request, url: URL) => Promise<Response>;
   /** Reads a validated `/collection-media?url=...` image from the shared LRU cache or fetches it from QQ/Weiyun CDN. */
   read: (url: URL) => Promise<CachedCollectionMedia | null>;
 }
 
 /**
- * Direct-to-CDN image proxy for QQ Collection media (`app://cecilia/collection-media?url=...`).
+ * Direct-to-CDN image proxy for QQ Collection media (`app://primeranieve/collection-media?url=...`).
  * Validates target hosts against QQ/Weiyun CDNs, passes an optional download cookie when present, sniffs image bytes,
  * and keeps a small in-memory LRU cache for smooth scrolling, lightbox viewing, and clipboard copy.
  */

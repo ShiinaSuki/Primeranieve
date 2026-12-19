@@ -1,4 +1,4 @@
-/** What the top-left sidebar header displays while online: the signed-in account or the Cecilia logo. */
+/** What the top-left sidebar header displays while online: the signed-in account or the Primeranieve logo. */
 export type SidebarHeaderMode = 'account' | 'brand';
 
 /** Whether scrolled messages pass beneath the floating composer or disappear inside its top edge. */

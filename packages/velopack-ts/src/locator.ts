@@ -175,7 +175,7 @@ export async function readPackageManifest(packagePath: string): Promise<PackageM
 }
 
 /** Finds all valid `*-full.nupkg` packages inside `packagesDir`. */
-export async function findLocalFullPackages(packagesDir: string): Promise<LocalPackage[]> {
+export async function findLocalFullPackages(packagesDir: string, packageId?: string): Promise<LocalPackage[]> {
   let names: string[];
   try {
     names = await readdir(packagesDir);
@@ -191,6 +191,7 @@ export async function findLocalFullPackages(packagesDir: string): Promise<LocalP
       const info = await stat(fullPath);
       if (!info.isFile()) continue;
       const manifest = await readPackageManifest(fullPath);
+      if (packageId !== undefined && manifest.id !== packageId) continue;
       results.push({ path: fullPath, manifest, size: info.size });
     } catch {
       // Skip corrupt or partially written packages.
@@ -200,8 +201,8 @@ export async function findLocalFullPackages(packagesDir: string): Promise<LocalP
 }
 
 /** Finds the highest-version valid `*-full.nupkg` inside `packagesDir`. */
-export async function findLatestFullPackage(packagesDir: string): Promise<LocalPackage | null> {
-  const packages = await findLocalFullPackages(packagesDir);
+export async function findLatestFullPackage(packagesDir: string, packageId?: string): Promise<LocalPackage | null> {
+  const packages = await findLocalFullPackages(packagesDir, packageId);
   let latest: LocalPackage | null = null;
   let latestVer = parseSemVer('0.0.0');
   for (const pkg of packages) {

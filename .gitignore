@@ -1,6 +1,9 @@
 # dependencies (bun install)
 node_modules
 
+# local headless development server
+/primeranieve-server-data/
+
 # output
 out
 dist

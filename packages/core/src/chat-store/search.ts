@@ -15,8 +15,9 @@ import {
   type MessageSearchPage,
   maxSearchQueryLength,
   maxSearchQueryTerms,
+  type SearchKind,
 } from '#core/model/search.ts';
-import { defaultImageSummary, type Segment, visibleSegments } from '#core/model/segment.ts';
+import { defaultImageSummary, type Segment, summarize, visibleSegments } from '#core/model/segment.ts';
 import type { MessageRow } from './schema.ts';
 
 /** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
@@ -322,6 +323,10 @@ interface SearchHitRow {
 export interface SearchMessagesOptions {
   peer?: Peer;
   query: string;
+  kind?: SearchKind;
+  sender?: string;
+  after?: number;
+  before?: number;
   cursor?: MessageSearchCursor;
   limit?: number;
 }
@@ -537,7 +542,9 @@ export class MessageSearchIndex {
   /** Searches indexed sent messages in reverse chronological order (`time DESC, id DESC`). */
   async search(options: SearchMessagesOptions): Promise<MessageSearchPage> {
     const ftsMatch = compileFtsQuery(options.query, options.peer);
-    if (!ftsMatch) {
+    const sender = options.sender?.trim();
+    const browse = options.kind || sender || options.after !== undefined || options.before !== undefined;
+    if (!ftsMatch && (options.query.trim() || !browse)) {
       return { items: [], nextCursor: null, indexing: this.indexing };
     }
     const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
@@ -548,14 +555,41 @@ export class MessageSearchIndex {
       ? sql`and (m.time < ${options.cursor.time} or (m.time = ${options.cursor.time} and m.id < ${options.cursor.id}))`
       : sql``;
 
+    // Apply every filter before pagination. Media with no captions deliberately have no FTS row.
+    const source = ftsMatch
+      ? sql`cecilia_messages_fts f join cecilia_messages m on m.id = f.rowid`
+      : sql`cecilia_messages m`;
+    const match = ftsMatch ? sql`and cecilia_messages_fts match ${ftsMatch}` : sql``;
+    const senderFilter = sender
+      ? sql`and (instr(lower(m.sender_name), lower(${sender})) > 0 or cast(m.sender_uin as text) = ${sender})`
+      : sql``;
+    const since = options.after !== undefined ? sql`and m.time >= ${options.after}` : sql``;
+    const until = options.before !== undefined ? sql`and m.time < ${options.before}` : sql``;
+    const kind = options.kind;
+    const kindFilter = !kind
+      ? sql``
+      : kind === 'link'
+        ? sql`and exists (
+          select 1 from json_each(m.segments) s
+          where (json_extract(s.value,'$.type') in ('text','markdown')
+            and (lower(s.value) like '%http://%' or lower(s.value) like '%https://%' or lower(s.value) like '%www.%'))
+            or (json_extract(s.value,'$.type') = 'light-app' and lower(s.value) like '%http%')
+        )`
+        : sql`and exists (
+          select 1 from json_each(m.segments) s where json_extract(s.value,'$.type') = ${kind}
+        )`;
+
     let result: { rows: SearchHitRow[] };
     try {
       result = await sql<SearchHitRow>`
         select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
-        from cecilia_messages_fts f
-        join cecilia_messages m on m.id = f.rowid
-        where cecilia_messages_fts match ${ftsMatch}
-          and m.status = 'sent'
+        from ${source}
+        where m.status = 'sent'
+          ${match}
+          ${senderFilter}
+          ${since}
+          ${until}
+          ${kindFilter}
           and m.seq is not null
           ${peerFilter}
           ${cursorFilter}
@@ -574,13 +608,13 @@ export class MessageSearchIndex {
 
     const hasMore = result.rows.length > limit;
     const pageRows = hasMore ? result.rows.slice(0, limit) : result.rows;
-    const items = await this.hydrateHits(pageRows);
+    const items = await this.hydrateHits(pageRows, kind);
     const last = pageRows.at(-1);
     const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
     return { items, nextCursor, indexing: this.indexing };
   }
 
-  private async hydrateHits(rows: readonly SearchHitRow[]): Promise<MessageSearchHit[]> {
+  private async hydrateHits(rows: readonly SearchHitRow[], selectedKind?: SearchKind): Promise<MessageSearchHit[]> {
     if (rows.length === 0) return [];
     const self = this.client.self;
     const groupMemberNames = new Map<string, string | undefined>();
@@ -606,8 +640,13 @@ export class MessageSearchIndex {
       } catch {
         continue;
       }
-      const text = extractSearchableText(row.sender_uin, segments);
-      if (!text) continue;
+      if (isDeletedPlaceholder(row.sender_uin, segments)) continue;
+      const text = extractSearchableText(row.sender_uin, segments) || summarize(segments) || '[消息]';
+      const media = segments.find(
+        (s) => s.type === 'image' || s.type === 'file' || s.type === 'video' || s.type === 'record',
+      );
+      const kind = selectedKind ?? media?.type ?? (/https?:\/\//i.test(text) ? 'link' : undefined);
+      const image = kind === 'image' ? segments.find((s) => s.type === 'image') : undefined;
       const liveName = await resolveName(peer, row.sender_uin, outgoing);
       hits.push({
         id: row.id,
@@ -617,6 +656,8 @@ export class MessageSearchIndex {
         sender: { uin: row.sender_uin, name: liveName || row.sender_name || String(row.sender_uin) },
         outgoing,
         text,
+        ...(kind ? { kind } : {}),
+        ...(image?.fileId ? { imageId: image.fileId } : {}),
       });
     }
     return hits;

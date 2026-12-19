@@ -261,7 +261,7 @@ export class StorageService {
     };
   }
 
-  /** Opens one of Cecilia's known local folders in the OS file manager. */
+  /** Opens one of Primeranieve's known local folders in the OS file manager. */
   async openFolder(target: StorageFolderTarget): Promise<void> {
     const dir =
       target === 'data' ? this.options.dataDir : target === 'logs' ? this.options.logsDir : this.options.downloadsDir;
@@ -348,7 +348,10 @@ export class StorageService {
     return entries
       .filter(
         (entry) =>
-          entry.isDirectory() && (this.options.mock ? entry.name === 'mock' : realProfilePattern.test(entry.name)),
+          entry.isDirectory() &&
+          (this.options.mock
+            ? entry.name === 'mock' || entry.name === 'mock-work'
+            : realProfilePattern.test(entry.name)),
       )
       .map((entry) => entry.name);
   }

@@ -7,7 +7,7 @@ import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/pro
 import { join } from 'node:path';
 
 const voiceUrlPrefix = '/voice';
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 /** Output sample rate for decoded SILK V3 audio, matching QQ's standard 24 kHz voice streams. */
 const silkSampleRate = 24_000;
 const fetchTimeoutMs = 20_000;

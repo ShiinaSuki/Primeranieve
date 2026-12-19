@@ -45,7 +45,7 @@ const sectionIcons = {
 
 interface Props {
   active: SettingsSection;
-  /** Whether a newer Cecilia version is available or ready to install. */
+  /** Whether a newer Primeranieve version is available or ready to install. */
   hasUpdate?: boolean;
   onChange: (section: SettingsSection) => void;
 }
@@ -98,7 +98,7 @@ export default function SettingsNav({ active, hasUpdate = false, onChange }: Pro
         <span
           aria-hidden="true"
           style={{ translate: `0 ${indicator.top}px`, height: indicator.height }}
-          className={`pointer-events-none absolute inset-x-3 top-0 rounded-xl bg-accent ${
+          className={`pointer-events-none absolute inset-x-3 top-0 rounded-xl workspace-row-selected ${
             indicator.animate
               ? 'transition-[translate,height] duration-260 ease-spring-gentle motion-reduce:transition-none'
               : ''
@@ -122,17 +122,12 @@ export default function SettingsNav({ active, hasUpdate = false, onChange }: Pro
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
             className={`relative z-1 flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-              selected ? 'font-medium text-accent-foreground' : 'hover:bg-default-hover'
+              selected ? 'font-semibold text-foreground' : 'hover:bg-default-hover'
             }`}
           >
             <Icon className={`size-4 shrink-0 transition-colors ${selected ? '' : 'text-muted'}`} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{settingsSectionLabels[id]}</span>
-            {showUpdateDot && (
-              <span
-                aria-hidden="true"
-                className={`size-2 shrink-0 rounded-full transition-colors ${selected ? 'bg-accent-foreground' : 'bg-accent'}`}
-              />
-            )}
+            {showUpdateDot && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent" />}
           </button>
         );
       })}

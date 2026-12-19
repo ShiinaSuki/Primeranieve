@@ -113,7 +113,7 @@ export class VelopackApp {
    * Runs the full Velopack startup sequence: fast-callback check, pending update auto-apply, old package cleanup, and
    * first-run / restarted hooks.
    */
-  async run(): Promise<void> {
+  async run(expectedAppId?: string): Promise<void> {
     if (this.handleFastCallbacksSync()) return;
 
     let locator: VelopackLocator;
@@ -126,6 +126,11 @@ export class VelopackApp {
       return;
     }
 
+    if (expectedAppId !== undefined && locator.manifest.id !== expectedAppId) {
+      this.logger?.error?.('Ignoring a Velopack installation for a different application');
+      return;
+    }
+
     const args = this.customArgs ?? process.argv.slice(1);
     const currentVer = requireSemVer(locator.manifest.version);
     const firstRun = 'VELOPACK_FIRSTRUN' in process.env;
@@ -133,7 +138,7 @@ export class VelopackApp {
     const restarted = 'VELOPACK_RESTART' in process.env;
     delete process.env.VELOPACK_RESTART;
 
-    const localPackages = await findLocalFullPackages(locator.paths.PackagesDir);
+    const localPackages = await findLocalFullPackages(locator.paths.PackagesDir, locator.manifest.id);
     let latestPending: LocalPackage | null = null;
     let latestPendingVer = currentVer;
     for (const pkg of localPackages) {

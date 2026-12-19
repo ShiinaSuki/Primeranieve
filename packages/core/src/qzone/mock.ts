@@ -116,7 +116,7 @@ function buildMockDataset(): MockFeedDataset[] {
   const photo4 = svgCardDataUrl('夜色天桥', 'ISO 1600', '#334155', '#0f172a');
   const photo5 = svgCardDataUrl('站台霓虹', '胶片补录 #05', '#ec4899', '#4f46e5');
   const photo6 = svgCardDataUrl('凌晨便利店', '胶片补录 #06', '#06b6d4', '#1e3a8a');
-  const photo7 = svgCardDataUrl('Cecilia Qzone', '原生浏览视图预览', '#6366f1', '#ec4899');
+  const photo7 = svgCardDataUrl('Primeranieve Qzone', '原生浏览视图预览', '#6366f1', '#ec4899');
   const videoCover = svgCardDataUrl('街机厅手元录像', '01:42 · 点击浏览器查看原视频', '#10b981', '#0f766e');
 
   const feed1Comments: MockCommentSpec[] = [
@@ -226,7 +226,7 @@ function buildMockDataset(): MockFeedDataset[] {
     {
       id: 'mc-6',
       authorUin: 10000,
-      authorName: 'Cecilia',
+      authorName: 'Primeranieve',
       time: now - 4 * 60,
       text: '下次扫街记得叫上我，顺便带台小相机练手！',
     },
@@ -242,7 +242,7 @@ function buildMockDataset(): MockFeedDataset[] {
     likeCount: 7,
     liked: true,
     likePreview: [
-      { uin: 10000, name: 'Cecilia' },
+      { uin: 10000, name: 'Primeranieve' },
       { uin: 10001, name: '劳伦斯' },
       { uin: 10003, name: 'Hazelita' },
       { uin: 10008, name: 'シフォン' },
@@ -282,9 +282,9 @@ function buildMockDataset(): MockFeedDataset[] {
     appid: 311,
     author: { uin: 10001, name: '劳伦斯' },
     time: now - 2 * hour,
-    device: 'Cecilia Desktop',
+    device: 'Primeranieve Desktop',
     content: parseInlineNodes(
-      '把连接池和缓存修干净之后内存直接掉了一半，顺便整理了一份排查笔记：https://github.com/Wesley-Young/Cecilia',
+      '把连接池和缓存修干净之后内存直接掉了一半，顺便整理了一份排查笔记：https://github.com/ChunchunOwO/Primeranieve',
     ),
     media: [{ type: 'image', url: photo7, thumbUrl: photo7, width: 960, height: 640 }],
     likeCount: 9,
@@ -329,7 +329,7 @@ function buildMockDataset(): MockFeedDataset[] {
     media: [],
     quote: {
       authorUin: 10000,
-      authorName: 'Cecilia',
+      authorName: 'Primeranieve',
       time: now - day - 3 * hour,
       content: parseInlineNodes('浅底高亮统一用语义 soft token，避免高饱和主题色在浅色背景下对比度不足。'),
       media: [],
@@ -337,7 +337,7 @@ function buildMockDataset(): MockFeedDataset[] {
     },
     likeCount: 6,
     liked: true,
-    likePreview: [{ uin: 10000, name: 'Cecilia' }],
+    likePreview: [{ uin: 10000, name: 'Primeranieve' }],
     commentCount: 0,
     comments: [],
     webUrl: qzoneSpaceUrl(10008, 'mock_04'),
@@ -358,7 +358,7 @@ function buildMockDataset(): MockFeedDataset[] {
     id: '10000_mock_05',
     tid: 'mock_05',
     appid: 311,
-    author: { uin: 10000, name: 'Cecilia' },
+    author: { uin: 10000, name: 'Primeranieve' },
     time: now - day - 3 * hour,
     device: 'macOS',
     content: parseInlineNodes('试着把 QQ 空间动态流接进原生视图里，滚动、看图、切好友空间都很顺手。'),

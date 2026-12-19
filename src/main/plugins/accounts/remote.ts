@@ -1,3 +1,4 @@
+import { SessionFeed } from '@acidify/cecilia-core/model/account-sessions';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import {
@@ -10,6 +11,7 @@ import {
   type ControlStreamFrame,
   h2ControlAddAccountPath,
   h2ControlEventsPath,
+  h2ControlMergeAccountsPath,
   h2ControlRemoveAccountPath,
   h2ControlStatePath,
   h2ControlSwitchAccountPath,
@@ -77,6 +79,7 @@ export class RemoteAccountBackend implements AccountRunner {
     (state: Http2ConnectionState, error?: string, serverVersion?: string) => void
   >();
 
+  readonly sessions = new SessionFeed();
   private status: AccountStatus = { login: 'offline', unread: 0 };
   private accountsState: AccountsState = { activeId: null, profiles: [] };
   private connectionState: Http2ConnectionState = 'disconnected';
@@ -139,6 +142,7 @@ export class RemoteAccountBackend implements AccountRunner {
       const response = await this.client.requestCbor<ControlResponse<ControlStateSnapshot>>('GET', h2ControlStatePath);
       const snapshot = unwrapControlResponse(response);
       this.accountsState = snapshot.accounts;
+      this.sessions.setEnabled(snapshot.accounts.mergeConversations === true);
       this.status = snapshot.status;
       this.serverVersion = snapshot.serverVersion || undefined;
       this.connectionState = 'connected';
@@ -209,7 +213,7 @@ export class RemoteAccountBackend implements AccountRunner {
 
   getAccountsState(): AccountsState {
     return {
-      activeId: this.accountsState.activeId,
+      ...this.accountsState,
       profiles: this.accountsState.profiles.map((profile) => ({ ...profile })),
     };
   }
@@ -219,6 +223,22 @@ export class RemoteAccountBackend implements AccountRunner {
     return () => {
       this.accountsListeners.delete(listener);
     };
+  }
+
+  async setMerged(merged: boolean): Promise<AccountsState> {
+    if (this.accountsState.mergeConversations === undefined)
+      throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '请先升级远端服务以使用合并会话' });
+    try {
+      const response = await this.client.requestCbor<ControlResponse<AccountsState>>(
+        'POST',
+        h2ControlMergeAccountsPath,
+        { merged },
+      );
+      this.updateAccountsState(unwrapControlResponse(response));
+      return this.getAccountsState();
+    } catch (error) {
+      throw toControlError(error);
+    }
   }
 
   async addAccount(input: AddAccountInput): Promise<AccountsState> {
@@ -294,7 +314,7 @@ export class RemoteAccountBackend implements AccountRunner {
 
   openFileUploadTransport(): FileUploadTransport | undefined {
     if (this.stopping) return undefined;
-    return new Http2FileUploadTransport(this.client);
+    return new Http2FileUploadTransport(this.client, this.accountsState.activeId);
   }
 
   async fetchQuickLoginCredentials(signal?: AbortSignal): Promise<QuickLoginCredentials> {
@@ -302,7 +322,13 @@ export class RemoteAccountBackend implements AccountRunner {
       throw new TRPCError({ code: 'PRECONDITION_FAILED', message: '账号连接已断开' });
     }
     try {
-      const response = await this.client.call('mutation', 'login.quickLoginCredentials', undefined, signal);
+      const response = await this.client.call(
+        'mutation',
+        'login.quickLoginCredentials',
+        undefined,
+        signal,
+        this.accountsState.activeId,
+      );
       if (response.ok) return response.data as QuickLoginCredentials;
       const shape = response.error as { message?: unknown; data?: { code?: unknown } } | undefined;
       if (shape?.data?.code === 'NOT_FOUND') {
@@ -357,18 +383,23 @@ export class RemoteAccountBackend implements AccountRunner {
     const previousActiveId = this.accountsState.activeId;
     const hadSnapshot = this.hasInitialSnapshot;
     this.accountsState = next;
+    this.sessions.setEnabled(next.mergeConversations === true);
+    if (!next.mergeConversations) this.sessions.apply({ kind: 'snapshot', sessions: [] });
     this.hasInitialSnapshot = true;
 
     const snapshot = this.getAccountsState();
     for (const listener of this.accountsListeners) listener(snapshot);
 
-    if (hadSnapshot && previousActiveId !== next.activeId) {
+    if (!hadSnapshot || previousActiveId !== next.activeId) {
       for (const window of this.windowBridges.keys()) this.connectTo(window);
     }
   }
 
   private applyControlFrame(frame: ControlStreamFrame) {
     switch (frame.kind) {
+      case 'sessions':
+        this.sessions.apply(frame.event);
+        break;
       case 'snapshot':
         if (frame.serverVersion) {
           this.emitConnection(this.connectionState, this.connectionError, frame.serverVersion);
@@ -384,12 +415,16 @@ export class RemoteAccountBackend implements AccountRunner {
         break;
       case 'alert':
         for (const listener of this.alertListeners) {
-          listener({ kind: 'show', profileId: this.accountsState.activeId, alert: frame.alert });
+          listener({ kind: 'show', profileId: frame.profileId ?? this.accountsState.activeId, alert: frame.alert });
         }
         break;
       case 'alert-dismiss':
         for (const listener of this.alertListeners) {
-          listener({ kind: 'dismiss', profileId: this.accountsState.activeId, dismiss: frame.dismiss });
+          listener({
+            kind: 'dismiss',
+            profileId: frame.profileId ?? this.accountsState.activeId,
+            dismiss: frame.dismiss,
+          });
         }
         break;
       case 'request-alert':
@@ -413,11 +448,12 @@ export class RemoteAccountBackend implements AccountRunner {
 
     const { port1, port2 } = new MessageChannelMain();
     const close = bridgePortToHttp2(port1, this.client, {
+      profileId: this.accountsState.activeId,
       onReset: () => {
         if (!this.stopping && !window.isDestroyed()) this.connectTo(window);
       },
     });
     this.windowBridges.set(window, close);
-    window.postMessage(corePortChannel, null, [port2]);
+    window.postMessage(corePortChannel, this.accountsState.activeId, [port2]);
   }
 }

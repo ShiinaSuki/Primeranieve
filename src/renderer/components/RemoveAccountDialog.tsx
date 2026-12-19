@@ -1,6 +1,7 @@
-import { AlertDialog, Button } from '@heroui/react';
+import { AlertDialog, Button, toast } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
 
+import { draftScope, removeDrafts } from '@/lib/drafts';
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
 
 type AccountProfile = ShellOutputs['accounts']['state']['profiles'][number];
@@ -14,7 +15,9 @@ interface Props {
 export default function RemoveAccountDialog({ profile, onClose }: Props) {
   const remove = useMutation({
     ...shell.accounts.remove.mutationOptions(),
-    onSuccess: (next) => {
+    onSuccess: (next, input) => {
+      const scope = draftScope(queryClient.getQueryData(shell.backend.state.queryKey()), input.id);
+      void removeDrafts(scope).catch(() => toast.danger('无法清理此账号在本机的草稿'));
       queryClient.setQueryData(shell.accounts.state.queryKey(), next);
       onClose();
     },

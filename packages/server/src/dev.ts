@@ -1,4 +1,5 @@
 import { formatAccountError } from '@acidify/cecilia-core/acidify/sourcemap';
+import { productName, productSlug } from '@acidify/cecilia-core/model/product';
 
 import manifest from '../../../package.json' with { type: 'json' };
 import { CeciliaDaemon } from './daemon.ts';
@@ -15,24 +16,24 @@ function parsePort(raw: string | undefined): number {
   if (!raw) return 4422;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
-    throw new Error(`Invalid CECILIA_SERVER_PORT: ${raw}`);
+    throw new Error(`Invalid PRIMERANIEVE_SERVER_PORT: ${raw}`);
   }
   return parsed;
 }
 
-const host = env.CECILIA_SERVER_HOST?.trim() || '127.0.0.1';
-const port = parsePort(env.CECILIA_SERVER_PORT);
-const dataDir = resolve(env.CECILIA_DATA_DIR?.trim() || './cecilia-server-data');
-const logsDir = env.CECILIA_LOGS_DIR?.trim() ? resolve(env.CECILIA_LOGS_DIR.trim()) : undefined;
-const authToken = env.CECILIA_SERVER_TOKEN?.trim() || undefined;
-const masterKey = env.CECILIA_MASTER_KEY?.trim() || undefined;
-const mock = env.CECILIA_MOCK === '1';
-const mockQuiet = env.CECILIA_MOCK_QUIET === '1';
+const host = env.PRIMERANIEVE_SERVER_HOST?.trim() || '127.0.0.1';
+const port = parsePort(env.PRIMERANIEVE_SERVER_PORT);
+const dataDir = resolve(env.PRIMERANIEVE_DATA_DIR?.trim() || `./${productSlug}-server-data`);
+const logsDir = env.PRIMERANIEVE_LOGS_DIR?.trim() ? resolve(env.PRIMERANIEVE_LOGS_DIR.trim()) : undefined;
+const authToken = env.PRIMERANIEVE_SERVER_TOKEN?.trim() || undefined;
+const masterKey = env.PRIMERANIEVE_MASTER_KEY?.trim() || undefined;
+const mock = env.PRIMERANIEVE_MOCK === '1';
+const mockQuiet = env.PRIMERANIEVE_MOCK_QUIET === '1';
 
-const certPath = env.CECILIA_TLS_CERT?.trim();
-const keyPath = env.CECILIA_TLS_KEY?.trim();
+const certPath = env.PRIMERANIEVE_TLS_CERT?.trim();
+const keyPath = env.PRIMERANIEVE_TLS_KEY?.trim();
 if ((certPath && !keyPath) || (!certPath && keyPath)) {
-  throw new Error('Both CECILIA_TLS_CERT and CECILIA_TLS_KEY must be set to enable TLS');
+  throw new Error('Both PRIMERANIEVE_TLS_CERT and PRIMERANIEVE_TLS_KEY must be set to enable TLS');
 }
 const tls = certPath && keyPath ? { cert: readFileSync(certPath), key: readFileSync(keyPath) } : undefined;
 
@@ -46,10 +47,10 @@ const daemon = new CeciliaDaemon({
   tls,
   appVersion: manifest.version,
   mock,
-  loadMockClient: async () => {
+  loadMockClient: async (profileId) => {
     const { MockPlugin } = await import('@acidify/cecilia-core/mock');
     return (ctx) => {
-      ctx.install(MockPlugin, { quiet: mockQuiet });
+      ctx.install(MockPlugin, { quiet: mockQuiet, profileId });
     };
   },
 });
@@ -72,11 +73,11 @@ process.on('SIGTERM', shutdown);
 daemon
   .start()
   .then((bound) => {
-    if (env.CECILIA_SERVER_PRINT_READY === '1') {
-      process.stdout.write(`CECILIA_SERVER_READY ${JSON.stringify(bound)}\n`);
+    if (env.PRIMERANIEVE_SERVER_PRINT_READY === '1') {
+      process.stdout.write(`PRIMERANIEVE_SERVER_READY ${JSON.stringify(bound)}\n`);
     }
   })
   .catch((error: unknown) => {
-    process.stderr.write(`Cecilia daemon failed to start: ${formatAccountError(error)}\n`);
+    process.stderr.write(`${productName} daemon failed to start: ${formatAccountError(error)}\n`);
     process.exit(1);
   });

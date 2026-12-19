@@ -1,11 +1,10 @@
+import { releasesUrl } from '@acidify/cecilia-core/model/product';
 import { Button, Description, Label, Modal, Switch, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Download, RotateCw } from 'lucide-react';
 
 import { fileSize } from '@/lib/format';
 import { errorMessage, queryClient, type ShellOutputs, shell } from '@/lib/rpc';
-
-const releasesUrl = 'https://github.com/Wesley-Young/Cecilia/releases';
 
 type UpdateState = ShellOutputs['updater']['state'];
 

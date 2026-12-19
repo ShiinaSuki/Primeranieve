@@ -11,7 +11,7 @@ import { extname, join, relative, resolve, sep } from 'node:path';
 /** Minimum interval between progress events for a single download, in ms. */
 const progressIntervalMs = 80;
 const storeFileName = 'downloads.json';
-const safeProfile = /^(mock|uin-[1-9]\d{4,10})$/;
+const safeProfile = /^(mock(?:-work)?|uin-[1-9]\d{4,10})$/;
 const reservedDeviceName = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 function assertProfileId(accountId: string): string {

@@ -108,7 +108,7 @@ export class MockCollectionStore {
       uid: selfUin,
       bid: 1,
       fid: 'mock-file-cecilia-architecture-pdf',
-      name: 'Cecilia-架构设计说明.txt',
+      name: 'Primeranieve-架构设计说明.txt',
       size: 2_458_624,
       md5: 'd41d8cd98f00b204e9800998ecf8427e',
       sha1: 'da39a3ee5e6b4b0d3255bfef95601890afd80709',
@@ -151,7 +151,7 @@ export class MockCollectionStore {
           summary: {
             ...emptySummary(),
             richMedia: {
-              title: 'Cecilia 交互整理笔记',
+              title: 'Primeranieve 交互整理笔记',
               subTitle: '',
               brief: noteBody,
               picList: [coverPic],
@@ -191,7 +191,7 @@ export class MockCollectionStore {
           type: 'text',
           rawType: collectionKindToRawType.text,
           status: 1,
-          author: makeAuthor(10001, '林清', 800001, 'Cecilia 开发群'),
+          author: makeAuthor(10001, '林清', 800001, 'Primeranieve 开发群'),
           bid: 1,
           category: 1,
           createTime: now - 5 * hour,
@@ -203,7 +203,7 @@ export class MockCollectionStore {
           summary: {
             ...emptySummary(),
             text: {
-              brief: '记住：改表结构时只新增迁移，不要直接改已有迁移；本地调试时把 CECILIA_HOME 指到临时目录。',
+              brief: '记住：改表结构时只新增迁移，不要直接改已有迁移；本地调试时把 PRIMERANIEVE_HOME 指到临时目录。',
               hasEmoji: false,
             },
           },
@@ -214,7 +214,7 @@ export class MockCollectionStore {
         },
         content: {
           text: {
-            data: '记住：改表结构时只新增迁移，不要直接改已有迁移；本地调试时把 CECILIA_HOME 指到临时目录。\n验证前顺手跑一遍 pnpm typecheck && pnpm lint && pnpm build。',
+            data: '记住：改表结构时只新增迁移，不要直接改已有迁移；本地调试时把 PRIMERANIEVE_HOME 指到临时目录。\n验证前顺手跑一遍 pnpm typecheck && pnpm lint && pnpm build。',
             hasEmoji: false,
           },
           audio: null,
@@ -290,7 +290,7 @@ export class MockCollectionStore {
           type: 'file',
           rawType: collectionKindToRawType.file,
           status: 1,
-          author: makeAuthor(10001, '林清', 800001, 'Cecilia 开发群'),
+          author: makeAuthor(10001, '林清', 800001, 'Primeranieve 开发群'),
           bid: 1,
           category: 1,
           createTime: now - 3 * day,

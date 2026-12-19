@@ -9,6 +9,7 @@ import { ChatContext } from '#core/context.ts';
 import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
+import { profileDatabase } from '#core/model/product.ts';
 import type { AccountConfig } from '#core/model/settings.ts';
 import { QzonePlugin } from '#core/qzone/index.ts';
 import { HostSecretsPlugin } from '#core/secrets/index.ts';
@@ -40,7 +41,7 @@ export function createAccount(
   const ctx = ChatContext.create(undefined);
   ctx.install(HostSecretsPlugin, secrets);
   ctx.install(KyselyPlugin, {
-    sqliteUrl: config.profileDir ? join(config.profileDir, 'cecilia.db') : ':memory:',
+    sqliteUrl: config.profileDir ? join(config.profileDir, profileDatabase) : ':memory:',
     autoVacuum: { enabled: false },
   });
   ctx.install(DatabasePlugin);

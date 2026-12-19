@@ -48,6 +48,7 @@ export interface Http2CoreClientOptions {
 }
 
 export interface Http2SubscribeHandlers {
+  profileId?: string | null | undefined;
   onData: (data: unknown) => void;
   onError: (error: unknown) => void;
   onStopped?: (() => void) | undefined;
@@ -327,9 +328,20 @@ export class Http2CoreClient {
   }
 
   /** Executes a unary query or mutation on a dedicated multiplexed HTTP/2 stream using CBOR framing. */
-  async call(type: 'query' | 'mutation', path: string, input: unknown, signal?: AbortSignal): Promise<H2CallResponse> {
+  async call(
+    type: 'query' | 'mutation',
+    path: string,
+    input: unknown,
+    signal?: AbortSignal,
+    profileId?: string | null,
+  ): Promise<H2CallResponse> {
     const session = await this.acquireSession(signal);
-    const body = encodeCbor({ type, path, input } satisfies H2CallRequest);
+    const body = encodeCbor({
+      type,
+      path,
+      input,
+      ...(profileId !== undefined ? { profileId } : {}),
+    } satisfies H2CallRequest);
 
     return new Promise<H2CallResponse>((resolve, reject) => {
       const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreCallPath, {
@@ -416,9 +428,14 @@ export class Http2CoreClient {
     input: unknown,
     onData: (data: unknown) => void,
     signal?: AbortSignal,
+    profileId?: string | null,
   ): Promise<void> {
     const session = await this.acquireSession(signal);
-    const body = encodeCbor({ path, input } satisfies H2SubscribeRequest);
+    const body = encodeCbor({
+      path,
+      input,
+      ...(profileId !== undefined ? { profileId } : {}),
+    } satisfies H2SubscribeRequest);
 
     return new Promise<void>((resolve, reject) => {
       const headers: http2.OutgoingHttpHeaders = this.buildHeaders('POST', h2CoreSubscribePath, {
@@ -894,6 +911,7 @@ export class Http2CoreClient {
     const body = encodeCbor({
       path: sub.path,
       input: sub.input,
+      ...(sub.handlers.profileId !== undefined ? { profileId: sub.handlers.profileId } : {}),
       ...(sub.resume ? { resume: sub.resume } : {}),
     } satisfies H2SubscribeRequest);
 

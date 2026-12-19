@@ -14,7 +14,8 @@ import {
 } from 'react';
 
 import { faceLottieQueryOptions, LottieAnimation } from '@/components/FaceView';
-import { faceAdvInput, faceBaseInput, findFaceDetail, useFaceDetail } from '@/lib/faces';
+import PickerGrid from '@/components/PickerGrid';
+import { faceAdvInput, faceBaseInput } from '@/lib/faces';
 import { useReducedMotion } from '@/lib/media';
 import { core, errorMessage, queryClient, shell } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
@@ -83,6 +84,7 @@ export const recordRecentNormalFace = recentNormalFaces.record;
 export const useRecentNormalFaces = recentNormalFaces.useRecent;
 
 export interface FaceItem {
+  detail: FaceDetail | undefined;
   faceId: number;
   label: string;
   summary: string;
@@ -99,6 +101,7 @@ function collectFaceItems(catalog: readonly FaceDetail[], accept: (detail: FaceD
     seen.add(faceId);
     const label = faceLabel(detail);
     items.push({
+      detail,
       faceId,
       label,
       summary: faceSummary(detail),
@@ -157,9 +160,8 @@ export function useVisibilityObserver(open: boolean, scrollRoot: HTMLDivElement 
   }, []);
 }
 
-export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe: ObserveVisibility) {
+export function useLazyFacePreview(detail: FaceDetail | undefined, preferLarge: boolean, observe: ObserveVisibility) {
   const elementRef = useRef<HTMLButtonElement>(null);
-  const { detail, isPending: detailPending } = useFaceDetail(faceId);
   const baseInput = faceBaseInput(detail);
   const [visible, setVisible] = useState(
     () => Boolean(detail?.baseUrl) && queryClient.getQueryData(shell.media.faceBase.queryKey(baseInput)) !== undefined,
@@ -184,7 +186,7 @@ export function useLazyFacePreview(faceId: number, preferLarge: boolean, observe
       (candidate): candidate is string =>
         typeof candidate === 'string' && candidate.length > 0 && !brokenSrcs.includes(candidate),
     ) ?? null;
-  const loading = !src && (!visible || detailPending || (Boolean(detail?.baseUrl) && baseQuery.isPending));
+  const loading = !src && (!visible || !detail || (Boolean(detail.baseUrl) && baseQuery.isPending));
   const isBroken = (candidate: string | null | undefined): candidate is string =>
     typeof candidate === 'string' && brokenSrcs.includes(candidate);
   const markBroken = (broken: string) =>
@@ -202,7 +204,7 @@ function NormalFaceCell({
   observe: ObserveVisibility;
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
-  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.faceId, false, observe);
+  const { elementRef, src, loading, markBroken } = useLazyFacePreview(item.detail, false, observe);
   return (
     <button
       ref={elementRef}
@@ -240,18 +242,15 @@ function SuperFaceCell({
   observe: ObserveVisibility;
   onPick: (item: FaceItem, keepOpen: boolean) => void;
 }) {
-  const { faceId } = item;
+  const { detail } = item;
   const reducedMotion = useReducedMotion();
-  const { elementRef, src, loading, isBroken, markBroken } = useLazyFacePreview(faceId, true, observe);
+  const { elementRef, src, loading, isBroken, markBroken } = useLazyFacePreview(detail, true, observe);
   const [hovered, setHovered] = useState(false);
   const [brokenLottieUrl, setBrokenLottieUrl] = useState<string | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
-  const detail = useQuery(
-    core.faces.catalog.queryOptions(undefined, { select: (list) => findFaceDetail(list, faceId) }),
-  ).data;
   const advInput = faceAdvInput(detail);
   const animate = hovered && !reducedMotion;
   const advQuery = useQuery(
@@ -475,9 +474,15 @@ function FacePickerShell({
   };
 
   const renderGrid = (list: readonly FaceItem[]) => (
-    <div data-face-grid className={gridClass}>
-      {list.map((item) => renderCell({ item, observe, onPick: pick }))}
-    </div>
+    <PickerGrid
+      items={list}
+      columns={columns}
+      gridClass={gridClass}
+      rowSize={columns === 8 ? 38 : 64}
+      scrollRoot={scrollRoot}
+    >
+      {(item) => renderCell({ item, observe, onPick: pick })}
+    </PickerGrid>
   );
 
   return (
@@ -488,6 +493,9 @@ function FacePickerShell({
         isIconOnly
         isDisabled={disabled}
         aria-label={triggerLabel}
+        onHoverStart={() => {
+          if (!disabled) void queryClient.prefetchQuery(core.faces.catalog.queryOptions());
+        }}
         className={`size-8 rounded-full ${open ? 'bg-default text-foreground' : 'text-muted hover:text-foreground'}`}
       >
         {icon}
@@ -521,7 +529,7 @@ function FacePickerShell({
             onKeyDown={(event) => {
               if (scrollRoot) moveGridFocus(event, scrollRoot, searchRef.current, columns);
             }}
-            className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+            className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2"
           >
             {catalogQuery.isPending ? (
               <div className="flex h-full items-center justify-center">

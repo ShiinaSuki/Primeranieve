@@ -89,6 +89,7 @@ export type ChatEvents = {
   /** The newest server message in a loaded history page, to keep the conversation preview current. */
   'store/history-latest': ChatMessage;
   'store/conversation': Conversation;
+  'store/inbox': Record<string, never>;
   /** An empty unpinned conversation row was removed after its only failed message was deleted. */
   'store/conversation-deleted': { peer: Peer };
   /** A live incoming message qualified for a desktop OS notification (forwarded to the main process, not renderers). */

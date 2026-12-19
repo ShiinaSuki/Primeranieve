@@ -186,7 +186,7 @@ function NotificationEntryButton({
       aria-label={unread > 0 ? `${label}，${unread} 条未读` : label}
       onClick={onClick}
       className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-        active ? 'bg-accent font-medium text-accent-foreground' : 'hover:bg-default-hover'
+        active ? 'workspace-row-selected font-medium' : 'hover:bg-default-hover'
       }`}
     >
       <Icon className={`size-4 shrink-0 ${active ? '' : 'text-muted'}`} aria-hidden="true" />
@@ -195,9 +195,7 @@ function NotificationEntryButton({
         <span
           key={unreadIncreases}
           aria-hidden="true"
-          className={`min-w-5 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums ${
-            active ? 'bg-accent-foreground/20 text-accent-foreground' : 'bg-accent text-accent-foreground'
-          }`}
+          className={`min-w-5 ${unreadIncreases > 0 ? 'motion-safe:animate-pop' : ''} shrink-0 rounded-full px-1.5 text-center font-medium text-[11px] leading-5 tabular-nums bg-accent text-accent-foreground`}
         >
           {badgeText}
         </span>
@@ -354,7 +352,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                 onClick={() => onSelect({ kind: 'peer', peer: row.peer })}
                 onDoubleClick={() => onOpenChat(row.peer)}
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar ${
-                  active ? 'bg-accent text-accent-foreground' : 'hover:bg-default-hover'
+                  active ? 'workspace-row-selected' : 'hover:bg-default-hover'
                 }`}
               >
                 <PeerAvatar peer={row.peer} name={row.name} size="sm" />
@@ -362,10 +360,7 @@ export default function ContactList({ online, selected, notificationUnread, onSe
                   <span className="flex min-w-0 items-center gap-1">
                     <span className="min-w-0 truncate font-medium text-sm">{row.name}</span>
                     {row.specialCare && (
-                      <Heart
-                        aria-label="特别关心"
-                        className={`size-3 shrink-0 fill-current ${active ? 'opacity-90' : 'text-danger'}`}
-                      />
+                      <Heart aria-label="特别关心" className="size-3 shrink-0 fill-current text-danger" />
                     )}
                   </span>
                   {row.subtitle && (

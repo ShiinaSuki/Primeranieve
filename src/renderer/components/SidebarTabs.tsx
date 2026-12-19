@@ -1,17 +1,20 @@
 import { Dropdown, Popover, toast } from '@heroui/react';
-import { Bookmark, Check, CircleEllipsis, Compass, MessagesSquare, PinOff, Settings, Users } from 'lucide-react';
+import { Bookmark, Check, CircleEllipsis, Compass, Inbox, MessagesSquare, PinOff, Settings, Users } from 'lucide-react';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useRef, useState } from 'react';
 
+import AccountSwitcher, { type AccountActions } from '@/components/AccountSwitcher';
+import AppLogo from '@/components/AppLogo';
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import type { RegisteredNavView } from '@/lib/extensions/registry';
-import { maxPinnedNavModules } from '@/lib/preferences';
+import { isMac, maxPinnedNavModules } from '@/lib/preferences';
 
-export type BuiltinSidebarTab = 'chats' | 'contacts' | 'qzone' | 'collections' | 'settings';
+export type BuiltinSidebarTab = 'chats' | 'inbox' | 'contacts' | 'qzone' | 'collections' | 'settings';
 export type SidebarTab = BuiltinSidebarTab | (string & {});
 
 export const tabLabels = {
-  chats: '会话',
+  chats: '消息',
+  inbox: '收件箱',
   contacts: '联系人',
   qzone: '空间',
   collections: '收藏',
@@ -42,10 +45,13 @@ export function buildNavModules(extraViews: readonly RegisteredNavView[]): Sideb
 }
 
 interface Props {
+  accountActions?: AccountActions;
   active: SidebarTab;
+  inboxCount: number;
+  onHome: () => void;
   /** All standalone modules (built-in + extension nav views) eligible for pinning or the More menu. */
   modules: readonly SidebarNavModule[];
-  /** Module IDs currently pinned into the bottom bar (capped at `maxPinnedNavModules`). */
+  /** Module IDs currently pinned into the navigation rail (capped at `maxPinnedNavModules`). */
   pinnedModuleIds: readonly string[];
   /** Whether the overflow "More" button is shown when unpinned modules exist. */
   showMoreButton?: boolean;
@@ -53,7 +59,7 @@ interface Props {
   unreadCount?: number;
   /** Total unread friend and group requests, shown on the contacts tab icon. */
   contactUnreadCount?: number;
-  /** Whether a newer Cecilia version is available or ready to install. */
+  /** Whether a newer Primeranieve version is available or ready to install. */
   hasUpdate?: boolean;
   onChange: (tab: SidebarTab) => void;
   onTogglePin: (moduleId: string) => { ok: true; pinned: boolean } | { ok: false; reason: 'limit' };
@@ -63,13 +69,11 @@ interface Props {
 
 const moreSlotId = '__more__';
 
-/**
- * Telegram-style bottom navigation bar: anchors Chats and Contacts on the left and Settings on the right, displays up
- * to `maxPinnedNavModules` user-pinned standalone modules in the middle, and collects remaining modules in a More
- * popover so future QQ features and plugins never crowd the 288px sidebar.
- */
 export default function SidebarTabs({
+  accountActions,
   active,
+  inboxCount,
+  onHome,
   modules,
   pinnedModuleIds,
   showMoreButton = true,
@@ -99,13 +103,13 @@ export default function SidebarTabs({
 
   const slots: string[] = [
     'chats',
+    'inbox',
     'contacts',
     ...pinnedModules.map((entry) => entry.id),
     ...(showMore ? [moreSlotId] : []),
     'settings',
   ];
   const activeSlot = activeUnpinned ? moreSlotId : active;
-  const activeIndex = slots.indexOf(activeSlot);
   const tabCount = slots.length;
 
   const moveFocus = (nextSlot: string) => {
@@ -120,9 +124,9 @@ export default function SidebarTabs({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = slots.indexOf(activeSlot);
-    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      const offset = event.key === 'ArrowRight' ? 1 : -1;
+      const offset = event.key === 'ArrowDown' ? 1 : -1;
       const base = index === -1 ? (offset > 0 ? -1 : 0) : index;
       const next = slots[(base + offset + tabCount) % tabCount];
       if (next) moveFocus(next);
@@ -149,10 +153,11 @@ export default function SidebarTabs({
     setPinMenu({ at: { x: event.clientX, y: event.clientY }, module });
   };
 
-  const renderCoreButton = (id: 'chats' | 'contacts' | 'settings') => {
+  const renderCoreButton = (id: 'chats' | 'inbox' | 'contacts' | 'settings') => {
     const selected = id === active;
-    const Icon = id === 'chats' ? MessagesSquare : id === 'contacts' ? Users : Settings;
-    const badge = id === 'chats' ? unreadCount : id === 'contacts' ? contactUnreadCount : 0;
+    const Icon = id === 'chats' ? MessagesSquare : id === 'inbox' ? Inbox : id === 'contacts' ? Users : Settings;
+    const badge =
+      id === 'chats' ? unreadCount : id === 'inbox' ? inboxCount : id === 'contacts' ? contactUnreadCount : 0;
     const badgeIncreases = id === 'chats' ? unreadIncreases : id === 'contacts' ? contactUnreadIncreases : 0;
     const badgeText = badge > 99 ? '99+' : String(badge);
     const showUpdateDot = id === 'settings' && hasUpdate;
@@ -169,7 +174,7 @@ export default function SidebarTabs({
         title={canReclick && badge > 0 ? '定位未读会话' : tabLabels[id]}
         aria-label={
           badge > 0
-            ? `${tabLabels[id]}，${badge} 条未读`
+            ? `${tabLabels[id]}，${badge} 条${id === 'inbox' ? '待处理' : '未读'}`
             : showUpdateDot
               ? `${tabLabels[id]}，有可用更新`
               : tabLabels[id]
@@ -180,11 +185,7 @@ export default function SidebarTabs({
           if (canReclick) onChatsReclick();
           else onChange(id);
         }}
-        className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
-          selected
-            ? `text-accent-soft-foreground ${canReclick ? 'hover:bg-accent-soft-hover' : ''}`
-            : 'text-muted hover:bg-default-hover hover:text-foreground'
-        }`}
+        className={`workspace-nav-item ${id === 'settings' ? 'mt-auto' : ''}`}
       >
         <span className="relative inline-flex">
           <Icon className="size-5" aria-hidden="true" />
@@ -192,7 +193,7 @@ export default function SidebarTabs({
             <span
               key={badgeIncreases}
               aria-hidden="true"
-              className={`pointer-events-none absolute -top-1.5 left-3 ${badgeIncreases > 0 ? 'motion-safe:animate-pop' : ''} min-w-4 rounded-full bg-accent px-1 text-center font-medium text-[10px] text-accent-foreground leading-4 tabular-nums`}
+              className={`workspace-badge pointer-events-none absolute -top-1.5 ${badge > 99 ? 'left-2.5' : 'left-3.5'} ${badgeIncreases > 0 ? 'motion-safe:animate-pop' : ''} min-w-4 rounded-full bg-accent px-1 text-center font-semibold text-[10px] text-accent-foreground leading-4 tabular-nums`}
             >
               {badgeText}
             </span>
@@ -204,118 +205,127 @@ export default function SidebarTabs({
             />
           )}
         </span>
+        <span className="workspace-nav-caption">{tabLabels[id]}</span>
       </button>
     );
   };
 
   return (
     <>
-      <div
-        role="tablist"
-        aria-label="主视图"
-        onKeyDown={onKeyDown}
-        style={{ gridTemplateColumns: `repeat(${tabCount}, minmax(0, 1fr))` }}
-        className="relative grid shrink-0 gap-1 border-separator border-t px-3 py-1.5"
-      >
-        {activeIndex >= 0 && (
-          <span
-            aria-hidden="true"
-            style={{
-              translate: `calc(${activeIndex} * (100% + 0.25rem)) 0`,
-              width: `calc((100% - 1.5rem - ${(tabCount - 1) * 0.25}rem) / ${tabCount})`,
-            }}
-            className="pointer-events-none absolute inset-y-1.5 left-3 rounded-xl bg-accent-soft transition-[translate,width] duration-280 ease-spring-gentle motion-reduce:transition-none"
-          />
-        )}
-
-        {renderCoreButton('chats')}
-        {renderCoreButton('contacts')}
-
-        {pinnedModules.map((module) => {
-          const selected = module.id === active;
-          return (
+      <nav className="workspace-rail" aria-label="主导航">
+        <div className={`app-drag flex shrink-0 items-center justify-center ${isMac ? 'h-24 pt-9' : 'h-16'}`}>
+          {accountActions ? (
+            <AccountSwitcher
+              {...accountActions}
+              label="快捷切换账号"
+              onHome={onHome}
+              className="app-no-drag flex size-10 cursor-pointer items-center justify-center rounded-xl outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <AppLogo size="sm" interactive />
+            </AccountSwitcher>
+          ) : (
             <button
-              key={module.id}
-              ref={(element) => {
-                refs.current[module.id] = element;
-              }}
               type="button"
-              role="tab"
-              title={module.title}
-              aria-label={module.title}
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onChange(module.id)}
-              onContextMenu={openPinnedContextMenu(module)}
-              className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
-                selected ? 'text-accent-soft-foreground' : 'text-muted hover:bg-default-hover hover:text-foreground'
-              }`}
+              onClick={onHome}
+              aria-label="Primeranieve 首页"
+              title="回到首页"
+              className="app-no-drag flex size-10 cursor-pointer items-center justify-center rounded-xl outline-none hover:bg-default-hover focus-visible:ring-2 focus-visible:ring-focus"
             >
-              <span className="relative inline-flex">{module.icon}</span>
+              <AppLogo size="sm" interactive />
             </button>
-          );
-        })}
+          )}
+        </div>
+        <div
+          role="tablist"
+          aria-label="主视图"
+          aria-orientation="vertical"
+          onKeyDown={onKeyDown}
+          className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto pb-3"
+        >
+          {renderCoreButton('chats')}
+          {renderCoreButton('inbox')}
+          {renderCoreButton('contacts')}
 
-        {showMore && (
-          <Popover isOpen={moreOpen} onOpenChange={setMoreOpen}>
-            <Popover.Trigger
-              ref={(element) => {
-                refs.current[moreSlotId] = element;
-              }}
-              role="tab"
-              title={activeUnpinned ? `${activeUnpinned.title}（更多）` : '更多'}
-              aria-label={activeUnpinned ? `更多，当前为${activeUnpinned.title}` : '更多'}
-              aria-selected={Boolean(activeUnpinned)}
-              tabIndex={activeUnpinned ? 0 : -1}
-              className={`relative flex cursor-pointer items-center justify-center rounded-xl py-2 outline-none press-scale focus-visible:ring-2 focus-visible:ring-focus ${
-                activeUnpinned
-                  ? 'text-accent-soft-foreground'
-                  : moreOpen
-                    ? 'bg-default-hover text-foreground'
-                    : 'text-muted hover:bg-default-hover hover:text-foreground'
-              }`}
-            >
-              <span className="relative inline-flex">
-                {activeUnpinned ? activeUnpinned.icon : <CircleEllipsis className="size-5" aria-hidden="true" />}
-              </span>
-            </Popover.Trigger>
-            <Popover.Content
-              placement="top"
-              offset={8}
-              className="app-no-drag min-w-32 max-w-44 rounded-xl p-1 shadow-overlay"
-            >
-              <Popover.Dialog aria-label="更多视图" className="p-0 outline-none">
-                <div className="flex flex-col gap-0.5">
-                  {unpinnedModules.map((module) => {
-                    const selected = module.id === active;
-                    return (
-                      <button
-                        key={module.id}
-                        type="button"
-                        onClick={() => {
-                          onChange(module.id);
-                          setMoreOpen(false);
-                        }}
-                        className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
-                          selected ? 'bg-accent-soft text-accent-soft-foreground' : 'hover:bg-default-hover'
-                        }`}
-                      >
-                        <span className={`inline-flex shrink-0 [&_svg]:size-4 ${selected ? '' : 'text-muted'}`}>
-                          {module.icon}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate font-medium">{module.title}</span>
-                        {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </Popover.Dialog>
-            </Popover.Content>
-          </Popover>
-        )}
+          {pinnedModules.map((module) => {
+            const selected = module.id === active;
+            return (
+              <button
+                key={module.id}
+                ref={(element) => {
+                  refs.current[module.id] = element;
+                }}
+                type="button"
+                role="tab"
+                title={module.title}
+                aria-label={module.title}
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => onChange(module.id)}
+                onContextMenu={openPinnedContextMenu(module)}
+                className="workspace-nav-item"
+              >
+                <span className="relative inline-flex">{module.icon}</span>
+                <span className="workspace-nav-caption">{module.title}</span>
+              </button>
+            );
+          })}
 
-        {renderCoreButton('settings')}
-      </div>
+          {showMore && (
+            <Popover isOpen={moreOpen} onOpenChange={setMoreOpen}>
+              <Popover.Trigger
+                ref={(element) => {
+                  refs.current[moreSlotId] = element;
+                }}
+                role="tab"
+                title={activeUnpinned ? `${activeUnpinned.title}（更多）` : '更多'}
+                aria-label={activeUnpinned ? `更多，当前为${activeUnpinned.title}` : '更多'}
+                aria-selected={Boolean(activeUnpinned)}
+                tabIndex={activeUnpinned ? 0 : -1}
+                className="workspace-nav-item"
+              >
+                <span className="relative inline-flex">
+                  {activeUnpinned ? activeUnpinned.icon : <CircleEllipsis className="size-5" aria-hidden="true" />}
+                </span>
+                <span className="workspace-nav-caption">{activeUnpinned?.title ?? '更多'}</span>
+              </Popover.Trigger>
+              <Popover.Content
+                placement="right"
+                offset={8}
+                className="app-no-drag min-w-32 max-w-44 rounded-xl p-1 shadow-overlay"
+              >
+                <Popover.Dialog aria-label="更多视图" className="p-0 outline-none">
+                  <div className="flex flex-col gap-0.5">
+                    {unpinnedModules.map((module) => {
+                      const selected = module.id === active;
+                      return (
+                        <button
+                          key={module.id}
+                          type="button"
+                          onClick={() => {
+                            onChange(module.id);
+                            setMoreOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus ${
+                            selected ? 'bg-accent-soft text-accent-soft-foreground' : 'hover:bg-default-hover'
+                          }`}
+                        >
+                          <span className={`inline-flex shrink-0 [&_svg]:size-4 ${selected ? '' : 'text-muted'}`}>
+                            {module.icon}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-medium">{module.title}</span>
+                          {selected && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
+          )}
+
+          {renderCoreButton('settings')}
+        </div>
+      </nav>
 
       <ContextMenu at={pinMenu?.at} reactions={false} onClose={() => setPinMenu(undefined)}>
         <Dropdown.Menu

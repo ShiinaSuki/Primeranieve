@@ -16,7 +16,7 @@ if (process.platform === 'darwin' && !process.env.ELECTRON_EXEC_PATH) {
     ? createHash('sha256').update(readFileSync(iconSource)).digest('hex').slice(0, 8)
     : 'default';
   const cache = resolve(
-    'node_modules/.cache/cecilia-runtime',
+    'node_modules/.cache/primeranieve-runtime',
     `${electronPackage.version}-${process.arch}-${iconHash}`,
   );
   const bundle = join(cache, `${name}.app`);
@@ -28,7 +28,7 @@ if (process.platform === 'darwin' && !process.env.ELECTRON_EXEC_PATH) {
     for (const key of ['CFBundleDisplayName', 'CFBundleName']) {
       execFileSync('plutil', ['-replace', key, '-string', name, plist]);
     }
-    execFileSync('plutil', ['-replace', 'CFBundleIdentifier', '-string', 'io.github.wesley-young.cecilia.dev', plist]);
+    execFileSync('plutil', ['-replace', 'CFBundleIdentifier', '-string', `${manifest.appId}.dev`, plist]);
     if (existsSync(iconSource)) {
       const resources = join(staged, 'Contents/Resources');
       rmSync(join(resources, 'electron.icns'), { force: true });
